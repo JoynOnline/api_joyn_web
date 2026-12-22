@@ -1,0 +1,93 @@
+
+name: Deploy Backend UAT
+
+on:
+  push:
+    branches:
+      - uat
+
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to MilesWeb UAT
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Install SSH tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass rsync
+
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.MILESWEB_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Deploy application
+        env:
+          SSHPASS: ${{ secrets.MILESWEB_PASSWORD }}
+          SSH_HOST: ${{ secrets.MILESWEB_HOST }}
+          SSH_USER: ${{ secrets.MILESWEB_USER }}
+        run: |
+          export RSYNC_RSH="sshpass -e ssh -o StrictHostKeyChecking=yes"
+
+          rsync -avz --delete \
+            --exclude='.env' \
+            --exclude='.htaccess' \
+            --exclude='node_modules' \
+            --exclude='.git' \
+            --exclude='error_pages' \
+            --exclude='tmp' \
+            ./ \
+            "$SSH_USER@$SSH_HOST:/var/www/569a273d-2a91-4b42-9e8e-3291f181463f/uat.server/"
+
+
+      - name: Install production dependencies and restart Passenger
+        env:
+          SSHPASS: ${{ secrets.MILESWEB_PASSWORD }}
+          SSH_HOST: ${{ secrets.MILESWEB_HOST }}
+          SSH_USER: ${{ secrets.MILESWEB_USER }}
+        run: |
+          sshpass -e ssh -T \
+            -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" << 'EOF'
+              set -e
+
+              export PATH="/var/www/569a273d-2a91-4b42-9e8e-3291f181463f/.nvm/versions/node/v20.20.2/bin:$PATH"
+
+              cd /var/www/569a273d-2a91-4b42-9e8e-3291f181463f/uat.server
+
+              echo "Node version:"
+              node -v
+
+              echo "NPM version:"
+              npm -v
+
+              echo "Installing production dependencies..."
+              npm ci --omit=dev
+
+              mkdir -p tmp
+              touch tmp/restart.txt
+
+              echo "UAT backend deployed successfully"
+          EOF

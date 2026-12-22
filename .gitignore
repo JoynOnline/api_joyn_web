@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+*.log
+
+*.apk
+
+# Environment secrets
+env
+.env.*
+!.env.example
+
+# Backup and temporary files
+.git_backup/
+dist.bak*/
+tmp/
+._*
+
+*.bak
