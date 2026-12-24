@@ -44,9 +44,8 @@ Before starting backend development, make sure you have the following installed 
 Clone the project using Git:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/JoynOnline/api_joyn_web.git
 ```
-
 ### 2. Open the Project Folder
 
 ```bash
