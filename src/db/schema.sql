@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS locations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_locations_business ON locations(business_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_locations_business_name ON locations (business_id, LOWER(TRIM(name)));
 
 -- 7. PARTIES (CUSTOMERS & SUPPLIERS) TABLE
 CREATE TABLE IF NOT EXISTS parties (

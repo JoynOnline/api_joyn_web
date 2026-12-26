@@ -5,6 +5,7 @@ import { config } from './config/index.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { businessRoutes } from './routes/business.routes.js';
 import { itemsRoutes } from './routes/items.routes.js';
+import { locationsRoutes } from './routes/locations.routes.js';
 import { partiesRoutes } from './routes/parties.routes.js';
 import { salesRoutes } from './routes/sales.routes.js';
 import { purchasesRoutes } from './routes/purchases.routes.js';
@@ -98,6 +99,7 @@ async function startServer() {
     await fastify.register(authRoutes, { prefix: '/api/v1/auth' });
     await fastify.register(businessRoutes, { prefix: '/api/v1/business' });
     await fastify.register(itemsRoutes, { prefix: '/api/v1/items' });
+    await fastify.register(locationsRoutes, { prefix: '/api/v1/locations' });
     await fastify.register(partiesRoutes, { prefix: '/api/v1/parties' });
     await fastify.register(salesRoutes, { prefix: '/api/v1/sales' });
     await fastify.register(purchasesRoutes, { prefix: '/api/v1/purchases' });
