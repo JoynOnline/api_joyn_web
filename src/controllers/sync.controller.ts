@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
+import { deleteLocationIfUnused } from './locations.controller.js';
 
 function parseSequentialNumber(val: any, fallback: number = 0): number {
   if (typeof val === 'number' && !isNaN(val)) return Math.floor(val);
@@ -39,6 +40,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
   const purchaseOrders = Array.isArray(mutations.purchaseOrders) ? mutations.purchaseOrders : [];
   const payments = Array.isArray(mutations.payments) ? mutations.payments : [];
   const expenses = Array.isArray(mutations.expenses) ? mutations.expenses : [];
+  const locations = Array.isArray(mutations.locations) ? mutations.locations : [];
 
   const client = await pool.connect();
   const stats = {
@@ -47,8 +49,11 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
     salesOrders: 0,
     purchaseOrders: 0,
     payments: 0,
-    expenses: 0
+    expenses: 0,
+    locations: 0
   };
+  // Location deletes refused because items still use the location
+  const locationConflicts: any[] = [];
 
   try {
     await client.query('BEGIN');
@@ -389,6 +394,27 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
       stats.expenses++;
     }
 
+    // 7. SYNC LOCATIONS (after items, so items moved offline no longer count as using them)
+    for (const location of locations) {
+      const name = String(location.name || '').trim();
+      if (!name) continue;
+      if (location.isDeleted === 1 || location.isDeleted === true) {
+        const conflict = await deleteLocationIfUnused(client, activeBusinessId, name);
+        if (conflict) {
+          locationConflicts.push({ name, ...conflict });
+          continue;
+        }
+      } else {
+        await client.query(
+          `INSERT INTO locations (business_id, name)
+           VALUES ($1::uuid, $2)
+           ON CONFLICT (business_id, LOWER(TRIM(name))) DO NOTHING`,
+          [activeBusinessId, name]
+        );
+      }
+      stats.locations++;
+    }
+
     await client.query('COMMIT');
 
     return reply.send({
@@ -396,6 +422,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
       message: 'Delta sync pushed successfully.',
       stats,
       processed: stats,
+      locationConflicts,
       serverSyncTimestamp: new Date().toISOString()
     });
   } catch (error: any) {
