@@ -44,6 +44,55 @@ export async function getPartiesHandler(req: FastifyRequest, reply: FastifyReply
 
     const res = await pool.query(query, params);
 
+        const purchaseColumns = await tableCols(pool, 'purchase_orders');
+
+    if (!purchaseColumns.has('paid_amount')) {
+      throw new Error('purchase_orders.paid_amount column is missing.');
+    }
+
+    const purchaseDueRes = await pool.query(
+      `SELECT party_id, SUM(total_amount - COALESCE(paid_amount, 0)) AS amount
+       FROM purchase_orders
+       WHERE business_id = $1 AND party_id IS NOT NULL
+       GROUP BY party_id`,
+      [activeBiz]
+    );
+
+    const paymentOutRes = await pool.query(
+      `SELECT party_id, SUM(received_amount) AS amount
+       FROM payments
+       WHERE business_id = $1 AND party_id IS NOT NULL AND is_payment_out = 1
+       GROUP BY party_id`,
+      [activeBiz]
+    );
+
+    const purchaseDueByParty = new Map<string, number>();
+    for (const row of purchaseDueRes.rows) {
+      purchaseDueByParty.set(String(row.party_id), Number(row.amount || 0));
+    }
+
+    const paymentOutByParty = new Map<string, number>();
+    for (const row of paymentOutRes.rows) {
+      paymentOutByParty.set(String(row.party_id), Number(row.amount || 0));
+    }
+
+    const currentBalanceFor = (p: any): number | null => {
+      const partyType = String(p.party_type || '').toLowerCase();
+
+      if (partyType !== 'supplier' && partyType !== 'vendor') {
+        return null;
+      }
+
+      const opening = Math.abs(Number(p.opening_balance) || 0);
+      const balanceType = String(p.balance_type || '').toLowerCase();
+      const openingSigned = balanceType === 'topay' ? -opening : opening;
+
+      const purchaseDue = purchaseDueByParty.get(String(p.id)) || 0;
+      const paymentOut = paymentOutByParty.get(String(p.id)) || 0;
+
+      return openingSigned - purchaseDue + paymentOut;
+    };
+
     const mapped = res.rows.map((p: any) => ({
       id: p.id,
       businessId: p.business_id,
@@ -54,6 +103,7 @@ export async function getPartiesHandler(req: FastifyRequest, reply: FastifyReply
       address: p.address || '',
       city: p.city || '',
       openingBalance: parseFloat(p.opening_balance || 0),
+      currentBalance: currentBalanceFor(p),
       balanceType: p.balance_type || 'toReceive',
       creditLimit: p.credit_limit ? parseFloat(p.credit_limit) : null,
       partyType: p.party_type || 'customer',
