@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
+import { saveSyncResponse, saveSyncSuccessResponse } from '../utils/sync-response.utils.js';
 import { deleteLocationIfUnused } from './locations.controller.js';
 
 function parseSequentialNumber(val: any, fallback: number = 0): number {
@@ -30,7 +31,9 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
   }
 
   if (!activeBusinessId) {
-    return reply.status(400).send({ success: false, message: 'Active business ID required for sync.' });
+    const response = { success: false as const, message: 'Active business ID required for sync.' };
+    await saveSyncResponse(req, 'sync.push', null, 400, response);
+    return reply.status(400).send(response);
   }
 
   const mutations = body.mutations || body;
@@ -416,6 +419,11 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
     }
 
     await client.query('COMMIT');
+    await saveSyncSuccessResponse(req, 'sync.push', activeBusinessId, {
+      success: true,
+      message: 'Delta sync pushed successfully.',
+      summary: { ...stats, locationConflicts: locationConflicts.length }
+    });
 
     return reply.send({
       success: true,
@@ -428,19 +436,22 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
   } catch (error: any) {
     await client.query('ROLLBACK');
     console.error('Push Sync Error:', error);
-    return reply.status(500).send({ success: false, message: error?.message || 'Sync push failed.' });
+    const response = { success: false as const, message: error?.message || 'Sync push failed.' };
+    await saveSyncResponse(req, 'sync.push', activeBusinessId, 500, response);
+    return reply.status(500).send(response);
   } finally {
     client.release();
   }
 }
 
 export async function pullSyncHandler(req: FastifyRequest, reply: FastifyReply) {
+  let activeBusinessId: string | undefined;
   try {
     const pool = getDbPool();
     const user = (req as any).user;
     const { since } = req.query as { since?: string };
 
-    let activeBusinessId = (req.headers['x-business-id'] as string) || (req.query as any)?.businessId;
+    activeBusinessId = (req.headers['x-business-id'] as string) || (req.query as any)?.businessId;
     if (!activeBusinessId && user?.userId) {
       const bizRes = await pool.query(
         'SELECT id FROM business_profile WHERE owner_id = $1 ORDER BY created_at ASC LIMIT 1',
@@ -450,7 +461,9 @@ export async function pullSyncHandler(req: FastifyRequest, reply: FastifyReply) 
     }
 
     if (!activeBusinessId) {
-      return reply.status(400).send({ success: false, message: 'Active business ID required for sync pull.' });
+      const response = { success: false as const, message: 'Active business ID required for sync pull.' };
+      await saveSyncResponse(req, 'sync.pull', null, 400, response);
+      return reply.status(400).send(response);
     }
 
     // Default since date: 30 days ago if not provided
@@ -483,6 +496,19 @@ export async function pullSyncHandler(req: FastifyRequest, reply: FastifyReply) 
         [activeBusinessId, sinceDate]
       )
     ]);
+
+    await saveSyncSuccessResponse(req, 'sync.pull', activeBusinessId, {
+      success: true,
+      message: 'Delta sync pulled successfully.',
+      summary: {
+        items: itemsRes.rows.length,
+        parties: partiesRes.rows.length,
+        salesOrders: salesRes.rows.length,
+        purchaseOrders: purchasesRes.rows.length,
+        payments: paymentsRes.rows.length,
+        expenses: expensesRes.rows.length
+      }
+    });
 
     return reply.send({
       success: true,
@@ -584,6 +610,8 @@ export async function pullSyncHandler(req: FastifyRequest, reply: FastifyReply) 
     });
   } catch (error: any) {
     console.error('Pull Sync Error:', error);
-    return reply.status(500).send({ success: false, message: error?.message || 'Sync pull failed.' });
+    const response = { success: false as const, message: error?.message || 'Sync pull failed.' };
+    await saveSyncResponse(req, 'sync.pull', activeBusinessId, 500, response);
+    return reply.status(500).send(response);
   }
 }

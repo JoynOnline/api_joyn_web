@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { performAutoBackupForBusiness } from '../services/backup_cron.service.js';
+import { saveSyncResponse, saveSyncSuccessResponse } from '../utils/sync-response.utils.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -723,17 +724,26 @@ export async function triggerManualCronBackupHandler(req: FastifyRequest, reply:
   const activeBusinessId = (req as any).businessAccess?.businessId || (req.headers['x-business-id'] as string) || (req.body as any)?.businessId;
 
   if (!activeBusinessId) {
-    return reply.status(400).send({ success: false, message: 'x-business-id is required.' });
+    const response = { success: false as const, message: 'x-business-id is required.' };
+    await saveSyncResponse(req, 'backup.trigger-cron', null, 400, response);
+    return reply.status(400).send(response);
   }
 
   try {
     const backup = await performAutoBackupForBusiness(activeBusinessId);
+    await saveSyncSuccessResponse(req, 'backup.trigger-cron', activeBusinessId, {
+      success: true,
+      message: 'Automated cloud backup triggered and completed successfully.',
+      summary: { backupId: backup?.id == null ? null : String(backup.id) }
+    });
     return reply.send({
       success: true,
       message: 'Automated cloud backup triggered and completed successfully.',
       backup
     });
   } catch (error: any) {
-    return reply.status(500).send({ success: false, message: error?.message || 'Cron backup execution failed.' });
+    const response = { success: false as const, message: error?.message || 'Cron backup execution failed.' };
+    await saveSyncResponse(req, 'backup.trigger-cron', activeBusinessId, 500, response);
+    return reply.status(500).send(response);
   }
 }

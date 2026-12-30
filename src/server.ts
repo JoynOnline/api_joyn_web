@@ -73,6 +73,7 @@ function isPublicRoute(url: string) {
 
 const queryParametersByHandler: Record<string, string[]> = {
   listTenantsHandler: ['q', 'status', 'page', 'limit'],
+  listSyncResponsesHandler: ['status', 'page', 'limit'],
   searchBarcodeHandler: ['code', 'q', 'businessId'],
   getItemsHandler: ['businessId'],
   getItemByIdHandler: ['businessId'],
