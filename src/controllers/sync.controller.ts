@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
 import { deleteLocationIfUnused } from './locations.controller.js';
+import { log } from '../logger/logger.js';
 
 function parseSequentialNumber(val: any, fallback: number = 0): number {
   if (typeof val === 'number' && !isNaN(val)) return Math.floor(val);
@@ -427,7 +428,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
     });
   } catch (error: any) {
     await client.query('ROLLBACK');
-    console.error('Push Sync Error:', error);
+    log.error({ err: error }, 'Push Sync Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Sync push failed.' });
   } finally {
     client.release();
@@ -583,7 +584,7 @@ export async function pullSyncHandler(req: FastifyRequest, reply: FastifyReply) 
       }
     });
   } catch (error: any) {
-    console.error('Pull Sync Error:', error);
+    log.error({ err: error }, 'Pull Sync Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Sync pull failed.' });
   }
 }

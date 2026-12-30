@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
 import { applyStockDelta, auditLog, bizIdOf, buildUpdate, FieldSpec, parseItems, tableCols, touchSets } from '../utils/edit.utils.js';
+import { log } from '../logger/logger.js';
 
 /** Optional purchase columns (added by migrate_purchase_extras.cjs). Written/returned only when the columns exist. */
 const PURCHASE_EXTRA_SPECS: FieldSpec[] = [
@@ -283,7 +284,7 @@ export async function createPurchaseOrderHandler(req: FastifyRequest, reply: Fas
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Create Purchase Order Error:', error);
+    log.error({ err: error }, 'Create Purchase Order Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create purchase order.' });
   }
 }
@@ -406,7 +407,7 @@ export async function updatePurchaseOrderHandler(req: FastifyRequest, reply: Fas
     });
   } catch (error: any) {
     try { await client.query('ROLLBACK'); } catch (_) {}
-    console.error('Update Purchase Order Error:', error);
+    log.error({ err: error }, 'Update Purchase Order Error');
     if (error?.code === '23505') {
       return reply.status(409).send({ success: false, message: 'That purchase number already exists.' });
     }
@@ -471,7 +472,7 @@ export async function deletePurchaseOrderHandler(req: FastifyRequest, reply: Fas
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Delete Purchase Order Error:', error);
+    log.error({ err: error }, 'Delete Purchase Order Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to delete purchase order.' });
   }
 }

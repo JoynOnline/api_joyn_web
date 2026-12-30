@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import { config } from './config/index.js';
+import { writeDiagnostic } from './diagnostics/boot-log.js';
+import { log, rootLogger, requestContext } from './logger/logger.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { businessRoutes } from './routes/business.routes.js';
 import { itemsRoutes } from './routes/items.routes.js';
@@ -39,7 +42,31 @@ import { rateLimitMiddleware } from './middleware/rate_limit.middleware.js';
 import { startBackupCronScheduler } from './services/backup_cron.service.js';
 import { testDbConnection } from './db/connection.js';
 
-const fastify = Fastify({ logger: true });
+process.on('uncaughtException', (err) => {
+  writeDiagnostic('error', 'process.uncaught_exception', {
+    name: err?.name,
+    message: err?.message || String(err),
+    stack: err?.stack,
+  });
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason: any) => {
+  writeDiagnostic('error', 'process.unhandled_rejection', {
+    name: reason?.name,
+    message: reason?.message || String(reason),
+    stack: reason?.stack,
+  });
+});
+
+// One shared Pino logger (src/logger/logger.ts): same JSON schema, redaction and sinks everywhere.
+const fastify = Fastify({
+  loggerInstance: rootLogger,
+  genReqId: (req) => {
+    const incoming = req.headers['x-request-id'];
+    return typeof incoming === 'string' && incoming.trim() ? incoming.trim() : randomUUID();
+  }
+});
 
 // Allow empty body when Content-Type is application/json (e.g. DELETE requests without payload)
 fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
@@ -79,14 +106,29 @@ async function startServer() {
     await fastify.register(jwt, { secret: config.jwtSecret });
 
     // 2. Production Security Hardening & Rate Limiting (Phase 12)
+    // Registered first so every later hook and handler runs with this request's logger (reqId).
+    fastify.addHook('onRequest', (req, _reply, done) => {
+      // req.log is Fastify's child of rootLogger (same Pino instance, carries reqId)
+      requestContext.enterWith({ log: req.log as unknown as typeof rootLogger });
+      done();
+    });
     fastify.addHook('onRequest', rateLimitMiddleware);
     fastify.addHook('onSend', async (req, reply) => {
+      reply.header('X-Request-Id', req.id);
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('X-Frame-Options', 'DENY');
       reply.header('X-XSS-Protection', '1; mode=block');
       reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
       reply.header('X-Download-Options', 'noopen');
       reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    });
+
+    // 4xx is a client mistake (warn); only 5xx is a server fault (error, and it goes to error.log).
+    fastify.addHook('onError', async (req, reply, error: any) => {
+      const statusCode = error?.statusCode ?? reply.statusCode;
+      const fields = { err: error, method: req.method, url: req.url.split('?')[0], statusCode };
+      if (statusCode >= 500) req.log.error(fields, 'request.error');
+      else req.log.warn(fields, 'request.client_error');
     });
 
     // 3. System Health & Telemetry Routes (Phase 12)
@@ -136,20 +178,20 @@ async function startServer() {
     // 6. Listen on Host & Port
     await fastify.listen({ port: config.port, host: config.host });
     startBackupCronScheduler();
-    console.log(`\n🚀 JOYN Backend API Server running at http://${config.host}:${config.port}`);
-    console.log(`📌 Phase 1 & 2 Endpoints Live:`);
-    console.log(`   - Auth, Business, Items, Parties`);
-    console.log(`📌 Phase 3 Endpoints Live:`);
-    console.log(`   - POST/GET /api/v1/sales/orders (Sales Invoicing & Stock Deduction)`);
-    console.log(`   - POST/GET /api/v1/purchases/orders (Purchase Orders & Stock Addition)`);
-    console.log(`   - POST/GET /api/v1/payments (Payments Ledger)`);
-    console.log(`📌 Phase 4 Endpoints Live:`);
-    console.log(`   - GET /api/v1/barcode/search & POST /api/v1/barcode/generate`);
-    console.log(`   - GET /api/v1/sales/orders/:id/pdf (GST Tax Invoice PDF Generator)`);
-    console.log(`   - GET /api/v1/sales/orders/:id/whatsapp-share (WhatsApp Message & Deep Link)`);
-    console.log(`   - GET /public/invoices/:token (Public Online Customer Invoice Portal)\n`);
-  } catch (err) {
-    fastify.log.error(err);
+    writeDiagnostic('info', 'server.started', {
+      host: config.host,
+      port: config.port,
+      nodeEnv: config.nodeEnv,
+      nodeVersion: process.version,
+    });
+  } catch (err: any) {
+    writeDiagnostic('error', 'server.start_failed', {
+      name: err?.name,
+      code: err?.code,
+      message: err?.message || String(err),
+      stack: err?.stack,
+    });
+    log.error({ err }, 'server.start_failed');
     process.exit(1);
   }
 }

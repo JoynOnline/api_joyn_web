@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { config } from '../config/index.js';
+import { writeDiagnostic } from '../diagnostics/boot-log.js';
 
 const { Pool } = pg;
 let pool: pg.Pool | null = null;
@@ -18,7 +19,10 @@ export function getDbPool(): pg.Pool {
     });
 
     pool.on('error', (err) => {
-      console.error('Unexpected PostgreSQL Pool Error:', err);
+      writeDiagnostic('error', 'db.pool_error', {
+        code: (err as any)?.code,
+        message: err?.message || String(err),
+      });
     });
   }
   return pool;
@@ -28,10 +32,20 @@ export async function testDbConnection(): Promise<boolean> {
   try {
     const p = getDbPool();
     const res = await p.query('SELECT current_database(), now();');
-    console.log(`✅ Connected to PostgreSQL 16 DB [${res.rows[0].current_database}] at ${res.rows[0].now}`);
+    writeDiagnostic('info', 'db.connected', {
+      database: res.rows[0].current_database,
+      host: config.db.host,
+      port: config.db.port,
+    });
     return true;
   } catch (error: any) {
-    console.warn('⚠️ PostgreSQL DB connection status:', error?.message || error);
+    writeDiagnostic('warn', 'db.connection_failed', {
+      host: config.db.host,
+      port: config.db.port,
+      database: config.db.database,
+      code: error?.code,
+      message: error?.message || String(error),
+    });
     return false;
   }
 }

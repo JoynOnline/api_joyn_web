@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -59,7 +60,7 @@ export async function listExpensesHandler(req: FastifyRequest, reply: FastifyRep
       }))
     });
   } catch (error: any) {
-    console.error('List Expenses Error:', error);
+    log.error({ err: error }, 'List Expenses Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to list expenses.' });
   }
 }
@@ -107,7 +108,7 @@ export async function createExpenseHandler(req: FastifyRequest, reply: FastifyRe
       expense: res.rows[0]
     });
   } catch (error: any) {
-    console.error('Create Expense Error:', error);
+    log.error({ err: error }, 'Create Expense Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create expense.' });
   }
 }

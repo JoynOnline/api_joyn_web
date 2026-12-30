@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 export async function createBusinessHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -152,7 +153,7 @@ export async function createBusinessHandler(req: FastifyRequest, reply: FastifyR
       }
     });
   } catch (error: any) {
-    console.error('Create Business Error:', error);
+    log.error({ err: error }, 'Create Business Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create business.' });
   }
 }
@@ -391,7 +392,7 @@ export async function getBusinessProfileHandler(req: FastifyRequest, reply: Fast
       }
     });
   } catch (error: any) {
-    console.error('Get Business Profile Error:', error);
+    log.error({ err: error }, 'Get Business Profile Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to fetch business profile.' });
   }
 }
@@ -525,7 +526,7 @@ export async function updateBusinessBrandingHandler(req: FastifyRequest, reply: 
       }
     });
   } catch (error: any) {
-    console.error('Update Branding Error:', error);
+    log.error({ err: error }, 'Update Branding Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to update business branding.' });
   }
 }
@@ -578,7 +579,7 @@ export async function uploadBusinessLogoHandler(req: FastifyRequest, reply: Fast
       logoUrl: logoData
     });
   } catch (error: any) {
-    console.error('Upload Logo Error:', error);
+    log.error({ err: error }, 'Upload Logo Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to upload logo.' });
   }
 }
@@ -631,7 +632,7 @@ export async function uploadBusinessSignatureHandler(req: FastifyRequest, reply:
       signatureUrl: signatureData
     });
   } catch (error: any) {
-    console.error('Upload Signature Error:', error);
+    log.error({ err: error }, 'Upload Signature Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to upload signature.' });
   }
 }
@@ -697,7 +698,7 @@ export async function deleteBusinessHandler(req: FastifyRequest, reply: FastifyR
     await pool.query("DELETE FROM business_profile WHERE id = $1", [id]);
     return reply.send({ success: true, message: 'Business deleted successfully.' });
   } catch (error: any) {
-    console.error("Delete Business Error:", error);
+    log.error({ err: error }, "Delete Business Error");
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to delete business.' });
   }
 }

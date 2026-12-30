@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -29,7 +30,7 @@ export async function registerDeviceTokenHandler(req: FastifyRequest, reply: Fas
       deviceType: deviceType || 'android'
     });
   } catch (error: any) {
-    console.error('Register Token Error:', error);
+    log.error({ err: error }, 'Register Token Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to register device token.' });
   }
 }
@@ -88,7 +89,7 @@ export async function listNotificationsHandler(req: FastifyRequest, reply: Fasti
       }))
     });
   } catch (error: any) {
-    console.error('List Notifications Error:', error);
+    log.error({ err: error }, 'List Notifications Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to list notifications.' });
   }
 }
@@ -243,7 +244,7 @@ export async function checkLowStockAlertsHandler(req: FastifyRequest, reply: Fas
       items: alertedItems
     });
   } catch (error: any) {
-    console.error('Check Low Stock Error:', error);
+    log.error({ err: error }, 'Check Low Stock Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to check low stock.' });
   }
 }

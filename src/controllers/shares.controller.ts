@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { getDbPool } from '../db/connection.js';
 import { generateInvoicePdf } from '../services/pdf.service.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -83,7 +84,7 @@ export async function getSalesInvoicePdfHandler(req: FastifyRequest, reply: Fast
       .header('Content-Disposition', `inline; filename="invoice_INV-${orderRow.invoice_no}.pdf"`)
       .send(pdfBuffer);
   } catch (error: any) {
-    console.error('Invoice PDF Generation Error:', error);
+    log.error({ err: error }, 'Invoice PDF Generation Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to generate PDF.' });
   }
 }

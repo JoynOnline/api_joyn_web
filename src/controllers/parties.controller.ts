@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { toDeterministicUuid } from '../utils/common.utils.js';
 import { bizIdOf, buildUpdate, tableCols, touchSets, FieldSpec } from '../utils/edit.utils.js';
+import { log } from '../logger/logger.js';
 
 export async function getPartiesHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -297,7 +298,7 @@ export async function updatePartyHandler(req: FastifyRequest, reply: FastifyRepl
     };
     return reply.send({ success: true, message: 'Party updated successfully', party, data: party });
   } catch (error: any) {
-    console.error('Update Party Error:', error);
+    log.error({ err: error }, 'Update Party Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to update party.' });
   }
 }

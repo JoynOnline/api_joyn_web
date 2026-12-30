@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { config } from '../config/index.js';
+import { log } from '../logger/logger.js';
 
 // In-memory fallback map for environments without local Redis daemon
 const memoryCache = new Map<string, { value: string; expiresAt: number }>();
@@ -24,13 +25,13 @@ try {
 
   redisClient.connect().then(() => {
     isRedisConnected = true;
-    console.log('✅ Connected to Redis Cache Server');
+    log.info({ host: config.redis.host, port: config.redis.port }, 'redis.connected');
   }).catch(() => {
-    console.warn('⚠️ Redis connection failed, falling back to Memory Cache Store.');
+    log.warn({ fallback: 'memory' }, 'redis.connection_failed');
     isRedisConnected = false;
   });
-} catch (e) {
-  console.warn('⚠️ Redis initialization error, using Memory Cache Store.');
+} catch (err) {
+  log.warn({ err, fallback: 'memory' }, 'redis.init_failed');
 }
 
 export async function setCache(key: string, value: string, ttlSeconds: number = 300): Promise<void> {

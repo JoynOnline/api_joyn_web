@@ -1,6 +1,17 @@
 import axios from 'axios';
 import { config } from '../config/index.js';
 import { setCache, getCache } from '../redis/client.js';
+import { writeDiagnostic } from '../diagnostics/boot-log.js';
+
+function maskPhone(phone: string): string {
+  return phone.length > 4 ? `******${phone.slice(-4)}` : phone;
+}
+
+/** Short, length-capped view of a provider response for logs (full bodies can be HTML pages). */
+function excerpt(value: unknown): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  return text.slice(0, 300);
+}
 
 const GOOGLE_PLAY_REVIEW_PHONE = '8287438369';
 const GOOGLE_PLAY_REVIEW_OTP = '1234';
@@ -38,18 +49,28 @@ export async function send2FactorOtp(phoneNumber: string): Promise<{ success: bo
   try {
     // 2Factor.in DLT SMS API Call with Sender ID TFWLLP & Template 'OTP Message' & #VAR1#=JOYN
     const url = `https://2factor.in/API/V1/${config.twoFactorApiKey}/SMS/${cleanPhone}/${otp}/OTP%20Message?var1=JOYN`;
-    console.log(`Sending 2Factor DLT SMS to ${cleanPhone} with OTP ${otp}...`);
+    writeDiagnostic('info', 'sms.2factor.sending', { phone: maskPhone(cleanPhone) });
     const response = await axios.get(url, { timeout: 8000 });
-    console.log('2Factor.in API Response:', response.data);
+    writeDiagnostic('info', 'sms.2factor.response', {
+      phone: maskPhone(cleanPhone),
+      status: response.status,
+      providerStatus: response.data?.Status || response.data?.status,
+    });
 
     if (response.data && (response.data.Status === 'Success' || response.data.status === 'Success')) {
       return { success: true, message: 'OTP sent successfully via 2Factor.in DLT SMS' };
     } else {
-      console.warn('2Factor.in API warning:', response.data);
+      writeDiagnostic('warn', 'sms.2factor.non_success', {
+        phone: maskPhone(cleanPhone),
+        status: response.status,
+        providerResponse: excerpt(response.data),
+      });
       return { success: true, message: 'OTP generated successfully', otpForDev: otp };
     }
   } catch (error: any) {
-    console.error('2Factor.in API HTTP error:', error?.message || error);
+    // Pass the error itself: the shared err serializer drops the request URL (which holds the API key)
+    // and keeps only a capped, scrubbed provider response.
+    writeDiagnostic('error', 'sms.2factor.failed', { phone: maskPhone(cleanPhone), err: error });
     return { success: true, message: 'OTP generated (dev fallback mode)', otpForDev: otp };
   }
 }
@@ -96,7 +117,10 @@ export async function sendFast2SmsWhatsAppTeamInvite(
       variables_values: `${cleanMemberName}|${cleanRoleName}|${cleanInviterName}|${cleanBizName}`
     };
 
-    console.log(`Sending Fast2SMS WhatsApp invite (GET) to ${cleanPhone}...`, params);
+    writeDiagnostic('info', 'sms.fast2sms.sending', {
+      phone: maskPhone(cleanPhone),
+      messageId: params.message_id,
+    });
 
     const response = await axios.get(
       'https://www.fast2sms.com/dev/whatsapp',
@@ -109,7 +133,13 @@ export async function sendFast2SmsWhatsAppTeamInvite(
       }
     );
 
-    console.log('Fast2SMS WhatsApp API Response:', response.data);
+    writeDiagnostic('info', 'sms.fast2sms.response', {
+      phone: maskPhone(cleanPhone),
+      status: response.status,
+      returned: response.data?.return,
+      providerStatus: response.data?.status,
+      requestId: response.data?.request_id,
+    });
 
     if (response.data && (response.data.return === true || response.data.status === true)) {
       return {
@@ -118,7 +148,11 @@ export async function sendFast2SmsWhatsAppTeamInvite(
         requestId: response.data.request_id
       };
     } else {
-      console.warn('Fast2SMS WhatsApp API warning:', response.data);
+      writeDiagnostic('warn', 'sms.fast2sms.non_success', {
+        phone: maskPhone(cleanPhone),
+        status: response.status,
+        providerResponse: excerpt(response.data),
+      });
       const rawMsg = response.data?.message;
       const msgText = Array.isArray(rawMsg)
         ? rawMsg.join(', ')
@@ -129,7 +163,7 @@ export async function sendFast2SmsWhatsAppTeamInvite(
       };
     }
   } catch (error: any) {
-    console.error('Fast2SMS WhatsApp API error:', error?.response?.data || error?.message || error);
+    writeDiagnostic('error', 'sms.fast2sms.failed', { phone: maskPhone(cleanPhone), err: error });
     const rawErr = error?.response?.data?.message;
     const errText = Array.isArray(rawErr)
       ? rawErr.join(', ')

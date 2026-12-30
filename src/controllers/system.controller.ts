@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { getLogWriteError } from '../diagnostics/boot-log.js';
 
 export async function getSystemHealthHandler(req: FastifyRequest, reply: FastifyReply) {
   const startTime = Date.now();
@@ -17,6 +18,7 @@ export async function getSystemHealthHandler(req: FastifyRequest, reply: Fastify
 
   const mem = process.memoryUsage();
   const uptimeSec = Math.floor(process.uptime());
+  const logWriteError = getLogWriteError();
 
   const days = Math.floor(uptimeSec / 86400);
   const hours = Math.floor((uptimeSec % 86400) / 3600);
@@ -46,6 +48,10 @@ export async function getSystemHealthHandler(req: FastifyRequest, reply: Fastify
         heapUsedMb: (mem.heapUsed / 1024 / 1024).toFixed(2),
         heapTotalMb: (mem.heapTotal / 1024 / 1024).toFixed(2)
       }
+    },
+    logging: {
+      status: logWriteError ? 'ERROR' : 'OK',
+      writeError: logWriteError
     }
   });
 }

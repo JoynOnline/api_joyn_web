@@ -4,6 +4,7 @@ import { deleteCache } from '../redis/client.js';
 import { getDbPool } from '../db/connection.js';
 import { ensureTeamPresenceSchema } from './team.controller.js';
 import axios from 'axios';
+import { log } from '../logger/logger.js';
 
 /* ------------------------------------------------------------------
  * Google sign-in verification (website + Android app)
@@ -71,7 +72,7 @@ async function verifyGoogleIdToken(idToken: string): Promise<GoogleIdentity> {
 
   const allowed = allowedGoogleClientIds();
   if (!allowed.includes(info.aud)) {
-    console.warn('[google-auth] id_token audience not allowed:', info.aud, '(add it to GOOGLE_CLIENT_IDS if it is our app)');
+    log.warn({ aud: info.aud, hint: 'add to GOOGLE_CLIENT_IDS if it is our app' }, 'google_auth.id_token_audience_rejected');
     throw new HttpError(401, 'Google sign-in is not set up for this app.', `aud ${info.aud} not allowed`);
   }
   if (info.iss !== 'accounts.google.com' && info.iss !== 'https://accounts.google.com') {
@@ -101,7 +102,7 @@ async function verifyGoogleAccessToken(accessToken: string): Promise<GoogleIdent
 
   const allowed = allowedGoogleClientIds();
   if (!allowed.includes(info.aud) && !allowed.includes(info.azp)) {
-    console.warn('[google-auth] access_token client not allowed: aud=', info.aud, 'azp=', info.azp, '(add it to GOOGLE_CLIENT_IDS if it is our app)');
+    log.warn({ aud: info.aud, azp: info.azp, hint: 'add to GOOGLE_CLIENT_IDS if it is our app' }, 'google_auth.access_token_client_rejected');
     throw new HttpError(401, 'Google sign-in is not set up for this app.', `client ${info.azp || info.aud} not allowed`);
   }
   if (!info.email) throw new HttpError(403, 'Your Google account did not share an email address.');
@@ -131,7 +132,7 @@ async function exchangeGoogleCode(code: string, redirectUri: string): Promise<Go
   } catch (err: any) {
     if (err?.response) {
       const gErr = err.response.data?.error || 'invalid_grant';
-      console.warn('[google-auth] code exchange failed:', gErr, err.response.data?.error_description || '');
+      log.warn({ err: gErr, providerError: err.response.data?.error_description || '' }, 'google_auth.code_exchange_failed');
       throw new HttpError(401, 'Google sign-in code is invalid or already used. Please try again.', `code exchange: ${gErr}`);
     }
     throw new HttpError(502, 'Could not reach Google. Please try again.');
@@ -168,7 +169,7 @@ async function resolveGoogleIdentity(body: any): Promise<GoogleIdentity> {
   // Nothing verifiable was sent.
   const email = pickString(body, ['email']);
   if (email && gEnv().GOOGLE_ALLOW_UNVERIFIED_EMAIL === 'true') {
-    console.warn('[google-auth] INSECURE: accepting unverified email because GOOGLE_ALLOW_UNVERIFIED_EMAIL=true');
+    log.warn({ setting: 'GOOGLE_ALLOW_UNVERIFIED_EMAIL' }, 'google_auth.insecure_unverified_email_accepted');
     return { email, name: '', picture: '', sub: '' };
   }
   throw new HttpError(
@@ -207,7 +208,7 @@ async function recordTeamMemberLogin(pool: any, userId: string, cleanPhone: stri
       );
     }
   } catch (err) {
-    console.error('recordTeamMemberLogin error:', err);
+    log.error({ err: err }, 'recordTeamMemberLogin error');
   }
 }
 
@@ -393,7 +394,7 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
       }))
     });
   } catch (error: any) {
-    console.error('Verify OTP Error:', error);
+    log.error({ err: error }, 'Verify OTP Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Verification failed.' });
   }
 }
@@ -409,7 +410,7 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
       identity = await resolveGoogleIdentity(body);
     } catch (err: any) {
       if (err instanceof HttpError) {
-        console.warn('[google-auth] rejected', err.status, err.message, err.detail || '', '| body keys:', Object.keys(body).join(','));
+        log.warn({ status: err.status, reason: err.message, detail: err.detail || '', bodyKeys: Object.keys(body) }, 'google_auth.rejected');
         return reply.status(err.status).send({ success: false, message: err.message, detail: err.detail });
       }
       throw err;
@@ -537,7 +538,7 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
       }))
     });
   } catch (error: any) {
-    console.error('Google Auth Error:', error);
+    log.error({ err: error }, 'Google Auth Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Google authentication failed.' });
   }
 }

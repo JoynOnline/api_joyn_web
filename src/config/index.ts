@@ -1,5 +1,6 @@
 import { dirname, resolve } from 'path';
 import dotenv from 'dotenv';
+import { writeDiagnostic } from '../diagnostics/boot-log.js';
 
 const configDir = dirname(__filename);
 dotenv.config({ path: resolve(configDir, '../../.env') });
@@ -7,6 +8,7 @@ dotenv.config({ path: resolve(configDir, '../../.env') });
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) {
+    writeDiagnostic('error', 'config.missing_env', { key: name });
     throw new Error(`Missing required environment variable: ${name}`);
   }
   return value;
@@ -19,9 +21,9 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'joyn_default_jwt_secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15d',
   refreshTokenSecret: process.env.REFRESH_TOKEN_SECRET || 'joyn_default_refresh_secret',
-  twoFactorApiKey: process.env.TWO_FACTOR_API_KEY || '1eed4550-986f-11f1-9cb1-0200cd936042',
+  twoFactorApiKey: process.env.TWO_FACTOR_API_KEY || '',
   fast2sms: {
-    apiKey: process.env.FAST2SMS_API_KEY || 'unI5ruwCDO9gEegPZNj1AX0Vh1EJchzXtpSrDNbolIt9vjW1ASfzUR0dNslY4GNaSBkq6KFX5MkNZLK9',
+    apiKey: process.env.FAST2SMS_API_KEY || '',
     phoneNumberId: process.env.FAST2SMS_PHONE_NUMBER_ID || '1408305535691553',
     teamMessageId: process.env.FAST2SMS_TEAM_MESSAGE_ID || '50888',
   },

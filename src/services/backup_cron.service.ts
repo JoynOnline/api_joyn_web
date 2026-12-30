@@ -1,4 +1,5 @@
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 export async function performAutoBackupForBusiness(businessId: string): Promise<any> {
   const pool = getDbPool();
@@ -108,7 +109,7 @@ export async function performAutoBackupForBusiness(businessId: string): Promise<
 }
 
 export async function runNightlyBackupCronJob(): Promise<{ processed: number; succeeded: number; failed: number }> {
-  console.log('[CRON] Starting Nightly Cloud Backup Job...');
+  log.info('backup.cron.job_started');
   const pool = getDbPool();
   let succeeded = 0;
   let failed = 0;
@@ -127,15 +128,15 @@ export async function runNightlyBackupCronJob(): Promise<{ processed: number; su
         await performAutoBackupForBusiness(biz.id);
         succeeded++;
       } catch (err) {
-        console.error(`[CRON] Backup failed for business ${biz.id} (${biz.name}):`, err);
+        log.error({ err, businessId: biz.id }, '[CRON] Backup failed for business');
         failed++;
       }
     }
 
-    console.log(`[CRON] Nightly Cloud Backup Job Completed: ${succeeded} succeeded, ${failed} failed.`);
+    log.info({ succeeded, failed, processed: bizRes.rows.length }, 'backup.cron.job_completed');
     return { processed: bizRes.rows.length, succeeded, failed };
   } catch (err) {
-    console.error('[CRON] Global Nightly Backup Error:', err);
+    log.error({ err }, '[CRON] Global Nightly Backup Error');
     return { processed: 0, succeeded: 0, failed: 1 };
   }
 }
@@ -146,7 +147,7 @@ let cronInterval: NodeJS.Timeout | null = null;
 export function startBackupCronScheduler() {
   if (cronInterval) return;
 
-  console.log('⏰ Starting Automated Backup Cron Scheduler (Interval: 24h)...');
+  log.info({ intervalHours: 24 }, 'backup.cron.scheduler_started');
   // Check once per hour
   cronInterval = setInterval(async () => {
     const currentHour = new Date().getUTCHours();

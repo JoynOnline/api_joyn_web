@@ -4,6 +4,8 @@ import { promisify } from 'node:util';
 const deriveKey = promisify(scrypt);
 import { getDbPool } from '../db/connection.js';
 import { adminConfig } from '../config/admin.config.js';
+import { listLogFiles, readRecentLogs, type LogType } from '../diagnostics/boot-log.js';
+import { log } from '../logger/logger.js';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -12,7 +14,7 @@ import { adminConfig } from '../config/admin.config.js';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(reply: FastifyReply, error: any, fallback: string) {
-  console.error('[admin]', fallback, error);
+  log.error({ err: error, fallback }, 'admin.request_failed');
   // 42703 = undefined column, 42P01 = undefined table -> the phase 13 migration has not been run
   if (error?.code === '42703' || error?.code === '42P01') {
     return reply.status(500).send({ success: false, message: 'Database is not ready for the admin panel. Run: node migrate_admin_phase13.cjs' });
@@ -324,4 +326,34 @@ export async function getTenantHandler(req: FastifyRequest, reply: FastifyReply)
   } catch (e) {
     return fail(reply, e, 'Could not load this business.');
   }
+}
+
+const VALID_LOG_TYPES = new Set<LogType>(['boot', 'app', 'error']);
+
+export async function listAdminLogsHandler(_req: FastifyRequest, reply: FastifyReply) {
+  return reply.send({ success: true, ...listLogFiles() });
+}
+
+export async function getAdminLogsHandler(req: FastifyRequest, reply: FastifyReply) {
+  const { type } = req.params as { type: string };
+  if (!VALID_LOG_TYPES.has(type as LogType)) {
+    return reply.status(400).send({
+      success: false,
+      message: 'Invalid log type. Use one of: boot, app, error.',
+    });
+  }
+
+  const { lines, level, q } = (req.query || {}) as {
+    lines?: string | number;
+    level?: string;
+    q?: string;
+  };
+
+  const data = readRecentLogs(type as LogType, {
+    lines: lines !== undefined ? Number(lines) : 100,
+    level,
+    q,
+  });
+
+  return reply.send({ success: true, ...data });
 }

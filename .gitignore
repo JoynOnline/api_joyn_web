@@ -17,3 +17,6 @@ tmp/
 ._*
 
 *.bak
+CLAUDE.md
+logs
+

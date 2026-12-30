@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -49,7 +50,7 @@ export async function getOverdueDebtorsHandler(req: FastifyRequest, reply: Fasti
       }))
     });
   } catch (error: any) {
-    console.error('Get Overdue Debtors Error:', error);
+    log.error({ err: error }, 'Get Overdue Debtors Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to fetch overdue debtors.' });
   }
 }
@@ -147,7 +148,7 @@ Thank you for your business!`;
       paymentLink: upiString
     });
   } catch (error: any) {
-    console.error('Send Reminder Error:', error);
+    log.error({ err: error }, 'Send Reminder Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to dispatch payment reminder.' });
   }
 }

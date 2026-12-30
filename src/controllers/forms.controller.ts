@@ -8,6 +8,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { sendMail, smtpConfigured } from '../services/mail.service.js';
+import { log } from '../logger/logger.js';
 
 const B = (globalThis as any).Buffer;
 
@@ -82,15 +83,15 @@ function table(rows: Array<[string, string]>, title: string, ref: string): { htm
 
 async function deliver(reply: FastifyReply, ref: string, send: () => Promise<void>, what: string) {
   if (!smtpConfigured()) {
-    console.error(`[forms] ${what}: SMTP is not configured in .env`);
+    log.error({ what }, 'forms.smtp_not_configured');
     return reply.status(503).send({ success: false, message: 'This form is not connected yet. Please try again later.' });
   }
   try {
     await send();
-    console.log(`[forms] ${what} sent`, ref);
+    log.info({ what, ref }, 'forms.email_sent');
     return reply.send({ success: true, referenceId: ref });
   } catch (err: any) {
-    console.error(`[forms] ${what} email failed`, ref, err?.message || err);
+    log.error({ what, ref, err }, 'forms.email_failed');
     return reply.status(502).send({ success: false, message: 'We couldn’t send your message right now. Please try again in a few minutes.' });
   }
 }

@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { performAutoBackupForBusiness } from '../services/backup_cron.service.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -156,7 +157,7 @@ export async function createBackupHandler(req: FastifyRequest, reply: FastifyRep
       backup: insertRes.rows[0]
     });
   } catch (error: any) {
-    console.error('Create Backup Error:', error);
+    log.error({ err: error }, 'Create Backup Error');
     return reply.status(500).send({
       success: false,
       message: error?.message || 'Failed to create cloud backup.'
@@ -195,7 +196,7 @@ export async function listBackupsHandler(req: FastifyRequest, reply: FastifyRepl
       backups: result.rows
     });
   } catch (error: any) {
-    console.error('List Backups Error:', error);
+    log.error({ err: error }, 'List Backups Error');
     return reply.status(500).send({
       success: false,
       message: error?.message || 'Failed to list cloud backups.'
@@ -246,7 +247,7 @@ export async function getBackupByIdHandler(req: FastifyRequest, reply: FastifyRe
       }
     });
   } catch (error: any) {
-    console.error('Get Backup Error:', error);
+    log.error({ err: error }, 'Get Backup Error');
     return reply.status(500).send({
       success: false,
       message: error?.message || 'Failed to retrieve backup details.'
@@ -562,7 +563,7 @@ export async function restoreBackupHandler(req: FastifyRequest, reply: FastifyRe
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Restore Backup Error:', error);
+    log.error({ err: error }, 'Restore Backup Error');
     return reply.status(500).send({
       success: false,
       message: error?.message || 'Failed to restore cloud backup.'
@@ -599,7 +600,7 @@ export async function deleteBackupHandler(req: FastifyRequest, reply: FastifyRep
       message: 'Cloud backup deleted successfully'
     });
   } catch (error: any) {
-    console.error('Delete Backup Error:', error);
+    log.error({ err: error }, 'Delete Backup Error');
     return reply.status(500).send({
       success: false,
       message: error?.message || 'Failed to delete backup.'

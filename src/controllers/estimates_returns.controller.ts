@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -74,7 +75,7 @@ export async function listQuotationsHandler(req: FastifyRequest, reply: FastifyR
       }))
     });
   } catch (error: any) {
-    console.error('List Quotations Error:', error);
+    log.error({ err: error }, 'List Quotations Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to list quotations.' });
   }
 }
@@ -141,7 +142,7 @@ export async function createQuotationHandler(req: FastifyRequest, reply: Fastify
       quotation: res.rows[0]
     });
   } catch (error: any) {
-    console.error('Create Quotation Error:', error);
+    log.error({ err: error }, 'Create Quotation Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create quotation.' });
   }
 }
@@ -322,7 +323,7 @@ export async function convertQuotationToInvoiceHandler(req: FastifyRequest, repl
     });
   } catch (error: any) {
     await client.query('ROLLBACK');
-    console.error('Convert Quotation Error:', error);
+    log.error({ err: error }, 'Convert Quotation Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to convert quotation to invoice.' });
   } finally {
     client.release();
@@ -374,7 +375,7 @@ export async function listCreditNotesHandler(req: FastifyRequest, reply: Fastify
       }))
     });
   } catch (error: any) {
-    console.error('List Credit Notes Error:', error);
+    log.error({ err: error }, 'List Credit Notes Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to list credit notes.' });
   }
 }
@@ -470,7 +471,7 @@ export async function createCreditNoteHandler(req: FastifyRequest, reply: Fastif
     });
   } catch (error: any) {
     await client.query('ROLLBACK');
-    console.error('Create Credit Note Error:', error);
+    log.error({ err: error }, 'Create Credit Note Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to record credit note.' });
   } finally {
     client.release();
@@ -521,7 +522,7 @@ export async function listDebitNotesHandler(req: FastifyRequest, reply: FastifyR
       }))
     });
   } catch (error: any) {
-    console.error('List Debit Notes Error:', error);
+    log.error({ err: error }, 'List Debit Notes Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to list debit notes.' });
   }
 }
@@ -616,7 +617,7 @@ export async function createDebitNoteHandler(req: FastifyRequest, reply: Fastify
     });
   } catch (error: any) {
     await client.query('ROLLBACK');
-    console.error('Create Debit Note Error:', error);
+    log.error({ err: error }, 'Create Debit Note Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to record debit note.' });
   } finally {
     client.release();

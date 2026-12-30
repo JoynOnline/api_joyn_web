@@ -2,6 +2,7 @@ import { toDeterministicUuid } from '../utils/common.utils.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { bizIdOf, buildUpdate, tableCols, touchSets, FieldSpec } from '../utils/edit.utils.js';
+import { log } from '../logger/logger.js';
 
 export async function getItemsHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -367,7 +368,7 @@ export async function updateItemHandler(req: FastifyRequest, reply: FastifyReply
 
     return reply.send({ success: true, message: 'Item updated successfully', item: itemOut(res.rows[0]) });
   } catch (error: any) {
-    console.error('Update Item Error:', error);
+    log.error({ err: error }, 'Update Item Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to update item.' });
   }
 }

@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
 import { applyStockDelta, auditLog, bizIdOf, parseItems, tableCols } from '../utils/edit.utils.js';
+import { log } from '../logger/logger.js';
 
 export async function getSalesOrdersHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -304,7 +305,7 @@ export async function createSaleOrderHandler(req: FastifyRequest, reply: Fastify
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Create Sale Order Error:', error);
+    log.error({ err: error }, 'Create Sale Order Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create sales invoice.' });
   }
 }
@@ -448,7 +449,7 @@ export async function updateSaleOrderHandler(req: FastifyRequest, reply: Fastify
     });
   } catch (error: any) {
     try { await client.query('ROLLBACK'); } catch (_) {}
-    console.error('Update Sale Order Error:', error);
+    log.error({ err: error }, 'Update Sale Order Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to update sale order.' });
   } finally {
     client.release();
@@ -506,7 +507,7 @@ export async function deleteSaleOrderHandler(req: FastifyRequest, reply: Fastify
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Delete Sale Order Error:', error);
+    log.error({ err: error }, 'Delete Sale Order Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to delete sales invoice.' });
   }
 }

@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
 import { getDbPool } from '../db/connection.js';
+import { log } from '../logger/logger.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -270,7 +271,7 @@ export async function getGstr1Handler(req: FastifyRequest, reply: FastifyReply) 
       rateWiseBreakup: rateWiseList
     });
   } catch (error: any) {
-    console.error('GSTR-1 Error:', error);
+    log.error({ err: error }, 'GSTR-1 Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to generate GSTR-1.' });
   }
 }
@@ -386,7 +387,7 @@ export async function getGstr2Handler(req: FastifyRequest, reply: FastifyReply) 
       inwardSupplies: purchaseInvoices
     });
   } catch (error: any) {
-    console.error('GSTR-2 Error:', error);
+    log.error({ err: error }, 'GSTR-2 Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to generate GSTR-2.' });
   }
 }
@@ -499,7 +500,7 @@ export async function getGstr3bHandler(req: FastifyRequest, reply: FastifyReply)
       }
     });
   } catch (error: any) {
-    console.error('GSTR-3B Error:', error);
+    log.error({ err: error }, 'GSTR-3B Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to generate GSTR-3B.' });
   }
 }
@@ -860,7 +861,7 @@ export async function getGstr9Handler(req: FastifyRequest, reply: FastifyReply) 
       }
     });
   } catch (error: any) {
-    console.error('GSTR-9 Error:', error);
+    log.error({ err: error }, 'GSTR-9 Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to generate GSTR-9 Annual Return.' });
   }
 }
@@ -946,7 +947,7 @@ export async function lookupGstinHandler(req: FastifyRequest, reply: FastifyRepl
         }
       }
     } catch (apiErr: any) {
-      console.warn('gstinapi.in lookup fallback:', apiErr?.message || apiErr);
+      log.warn({ err: apiErr }, 'gstin.lookup_fallback');
     }
 
     // 2. Fallback to local DB if external API didn't return data

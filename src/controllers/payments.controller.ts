@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { toDeterministicUuid } from '../utils/common.utils.js';
+import { log } from '../logger/logger.js';
 
 export async function getPaymentsHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -191,7 +192,7 @@ function toValidUuidOrNull(val: any): string | null {
   } catch (error: any) {
     await client.query('ROLLBACK');
     client.release();
-    console.error('Create Payment Error:', error);
+    log.error({ err: error }, 'Create Payment Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to record payment.' });
   }
 }
@@ -215,7 +216,7 @@ export async function deletePaymentHandler(req: FastifyRequest, reply: FastifyRe
 
     return reply.send({ success: true, message: 'Payment deleted successfully' });
   } catch (error: any) {
-    console.error('Delete Payment Error:', error);
+    log.error({ err: error }, 'Delete Payment Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to delete payment.' });
   }
 }

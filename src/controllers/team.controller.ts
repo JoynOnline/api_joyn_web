@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { sendFast2SmsWhatsAppTeamInvite } from '../services/sms.service.js';
+import { log } from '../logger/logger.js';
 
 let _teamPresenceSchemaReady = false;
 
@@ -24,7 +25,7 @@ export async function ensureTeamPresenceSchema(pool: any) {
     `);
     _teamPresenceSchemaReady = true;
   } catch (err) {
-    console.error('ensureTeamPresenceSchema error:', err);
+    log.error({ err: err }, 'ensureTeamPresenceSchema error');
   }
 }
 
@@ -265,7 +266,7 @@ export async function createTeamMemberHandler(req: FastifyRequest, reply: Fastif
         );
       }
     } catch (err: any) {
-      console.warn('Fast2SMS WhatsApp dispatch warning:', err?.message || err);
+      log.warn({ err }, 'team.whatsapp_dispatch_warning');
     }
 
     return reply.status(201).send({
@@ -290,7 +291,7 @@ export async function createTeamMemberHandler(req: FastifyRequest, reply: Fastif
       }
     });
   } catch (error: any) {
-    console.error('Create Team Member Error:', error);
+    log.error({ err: error }, 'Create Team Member Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to create team member.' });
   }
 }
@@ -752,7 +753,7 @@ export async function respondToInvitationHandler(req: FastifyRequest, reply: Fas
       return reply.send({ success: true, inviteStatus: 'rejected', message: 'Invitation rejected.' });
     }
   } catch (error: any) {
-    console.error('Respond To Invitation Error:', error);
+    log.error({ err: error }, 'Respond To Invitation Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to update invitation.' });
   }
 }
@@ -803,7 +804,7 @@ export async function getMemberSessionsHandler(req: FastifyRequest, reply: Fasti
       })),
     });
   } catch (error: any) {
-    console.error('Get Member Sessions Error:', error);
+    log.error({ err: error }, 'Get Member Sessions Error');
     return reply.status(500).send({ success: false, message: error?.message || 'Failed to fetch login/logout sessions.' });
   }
 }
