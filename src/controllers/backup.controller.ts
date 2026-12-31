@@ -354,6 +354,18 @@ export async function restoreBackupHandler(req: FastifyRequest, reply: FastifyRe
         );
         restoredStats.items++;
       }
+
+      // Backups do not include locations, so list the ones the restored items use.
+      await client.query(
+        `INSERT INTO locations (business_id, name)
+         SELECT DISTINCT ON (LOWER(TRIM(location))) business_id, TRIM(location)
+         FROM items
+         WHERE business_id = $1 AND id::text = ANY($2::text[])
+           AND TRIM(location) <> '' AND COALESCE(is_deleted, 0) = 0
+         ORDER BY LOWER(TRIM(location)), created_at
+         ON CONFLICT (business_id, LOWER(TRIM(name))) DO NOTHING`,
+        [activeBusinessId, backupData.items.map((item: any) => String(item.id).toLowerCase())]
+      );
     }
 
     // Restore Parties
