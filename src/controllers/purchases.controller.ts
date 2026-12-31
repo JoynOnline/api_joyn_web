@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, getRequestPlatform, moneyValue, recordAnalyticsEvent } from '../services/analytics.service.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
 import { applyStockDelta, auditLog, bizIdOf, buildUpdate, FieldSpec, parseItems, tableCols, touchSets } from '../utils/edit.utils.js';
 
@@ -198,6 +199,10 @@ export async function createPurchaseOrderHandler(req: FastifyRequest, reply: Fas
     );
 
     const createdOrder = insertRes.rows[0];
+
+    // Analytics, same transaction: first purchase per business.
+    await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.FIRST_PURCHASE_CREATED, businessId: activeBusinessId, recordId: createdOrder.id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { value: moneyValue(createdOrder.total_amount), currency: 'INR' } });
+    await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.PURCHASE_CREATED, businessId: activeBusinessId, recordId: createdOrder.id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { value: moneyValue(createdOrder.total_amount), currency: 'INR' } });
     {
       const extraErr = await savePurchaseExtras(client, createdOrder.id, activeBusinessId, req.body);
       if (extraErr) {

@@ -36,7 +36,9 @@ import {
 } from './controllers/system.controller.js';
 import { rateLimitMiddleware } from './middleware/rate_limit.middleware.js';
 import { startBackupCronScheduler } from './services/backup_cron.service.js';
-import { testDbConnection } from './db/connection.js';
+import { getDbPool, testDbConnection } from './db/connection.js';
+import { startAnalyticsDispatcher } from './services/analytics.dispatcher.js';
+import { loadGa4Config } from './services/analytics.service.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -134,6 +136,8 @@ async function startServer() {
     // 6. Listen on Host & Port
     await fastify.listen({ port: config.port, host: config.host });
     startBackupCronScheduler();
+    // GA4 Measurement Protocol delivery (no-op until GA4_* env variables are set).
+    startAnalyticsDispatcher(getDbPool(), loadGa4Config(process.env));
     console.log(`\n🚀 JOYN Backend API Server running at http://${config.host}:${config.port}`);
     console.log(`📌 Phase 1 & 2 Endpoints Live:`);
     console.log(`   - Auth, Business, Items, Parties`);

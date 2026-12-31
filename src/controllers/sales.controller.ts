@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, getRequestPlatform, gstFlag, moneyValue, recordAnalyticsEvent } from '../services/analytics.service.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
 import { applyStockDelta, auditLog, bizIdOf, parseItems, tableCols } from '../utils/edit.utils.js';
 
@@ -225,6 +226,11 @@ export async function createSaleOrderHandler(req: FastifyRequest, reply: Fastify
     );
 
     const createdOrder = insertRes.rows[0];
+
+    // Analytics, same transaction (a failure here never fails the sale).
+    const saleAnalytics = { businessId: activeBusinessId, recordId: createdOrder.id, userId: user?.userId ?? null, platform: getRequestPlatform(req) };
+    await recordAnalyticsEvent(client, { ...saleAnalytics, name: ANALYTICS_EVENTS.INVOICE_CREATED, params: { value: moneyValue(createdOrder.total_amount), currency: 'INR', gst: gstFlag(parsedItems) } });
+    await recordAnalyticsEvent(client, { ...saleAnalytics, name: ANALYTICS_EVENTS.FIRST_INVOICE_CREATED, params: { value: moneyValue(createdOrder.total_amount), currency: 'INR' } });
 
     // 3. Atomically deduct inventory stock for each line item
     for (const item of parsedItems) {

@@ -4,13 +4,26 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- 1. USERS TABLE
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    phone_number VARCHAR(15) UNIQUE NOT NULL,
+    phone_number VARCHAR(15) UNIQUE,
     full_name VARCHAR(100),
     email VARCHAR(150),
     fcm_device_token TEXT,
     is_verified BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    -- Ad attribution (website signups, NEW users only)
+    gclid TEXT,
+    gbraid TEXT,
+    wbraid TEXT,
+    fbclid TEXT,
+    utm_source TEXT,
+    utm_medium TEXT,
+    utm_campaign TEXT,
+    utm_term TEXT,
+    utm_content TEXT,
+    landing_page TEXT,
+    -- Signup platform: web | android | ios (NEW users only, NULL when unknown)
+    platform VARCHAR(10)
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone_number);
@@ -240,3 +253,32 @@ CREATE TABLE IF NOT EXISTS expenses (
 
 CREATE INDEX IF NOT EXISTS idx_expenses_biz_date ON expenses(business_id, expense_date DESC);
 
+
+-- ANALYTICS (GA4 Measurement Protocol): device identifiers + event outbox (migrate_analytics_tracking_v1.cjs)
+CREATE TABLE IF NOT EXISTS analytics_client_identities (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    platform VARCHAR(10) NOT NULL CHECK (platform IN ('web', 'android', 'ios')),
+    client_id TEXT CHECK (client_id IS NULL OR char_length(client_id) <= 100),
+    session_id TEXT CHECK (session_id IS NULL OR char_length(session_id) <= 100),
+    app_instance_id TEXT CHECK (app_instance_id IS NULL OR char_length(app_instance_id) <= 100),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, platform)
+);
+
+CREATE TABLE IF NOT EXISTS analytics_event_outbox (
+    id BIGSERIAL PRIMARY KEY,
+    event_key TEXT NOT NULL UNIQUE,
+    event_name VARCHAR(40) NOT NULL,
+    business_id UUID,
+    user_id UUID,
+    platform VARCHAR(10) CHECK (platform IS NULL OR platform IN ('web', 'android', 'ios')),
+    params JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_error VARCHAR(120),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    sent_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_analytics_outbox_due ON analytics_event_outbox (next_attempt_at) WHERE status = 'pending';

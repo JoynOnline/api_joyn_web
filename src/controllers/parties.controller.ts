@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, clipParam, getRequestPlatform, withAnalyticsTransaction } from '../services/analytics.service.js';
 import { toDeterministicUuid } from '../utils/common.utils.js';
 import { bizIdOf, buildUpdate, tableCols, touchSets, FieldSpec } from '../utils/edit.utils.js';
 
@@ -173,7 +174,7 @@ export async function createPartyHandler(req: FastifyRequest, reply: FastifyRepl
       const assignedNum = parseInt(body.partyNumber || body.party_number || numRes.rows[0].next_num, 10);
       const assignedCode = body.partyCode || body.party_code || `PRT-${assignedNum}`;
 
-      const res = await pool.query(
+      const res = await withAnalyticsTransaction(pool, (client) => client.query(
         `INSERT INTO parties (
           id, business_id, name, category, contact_number, email, address, city,
           opening_balance, balance_type, credit_limit, party_type, priority_level, avatar_index,
@@ -198,7 +199,25 @@ export async function createPartyHandler(req: FastifyRequest, reply: FastifyRepl
           assignedNum,
           assignedCode
         ]
-      );
+      ),
+      (result) => [
+        {
+          name: ANALYTICS_EVENTS.FIRST_PARTY_ADDED,
+          businessId: activeBiz,
+          recordId: result.rows[0].id,
+          userId: (req as any).user?.userId ?? null,
+          platform: getRequestPlatform(req),
+          params: { party_type: clipParam(effectiveType) },
+        },
+        {
+          name: ANALYTICS_EVENTS.PARTY_ADDED,
+          businessId: activeBiz,
+          recordId: result.rows[0].id,
+          userId: (req as any).user?.userId ?? null,
+          platform: getRequestPlatform(req),
+          params: { party_type: clipParam(effectiveType) },
+        },
+      ]);
       p = res.rows[0];
     }
     const returnParty = {

@@ -3,7 +3,14 @@ import { send2FactorOtp, verify2FactorOtp } from '../services/sms.service.js';
 import { deleteCache } from '../redis/client.js';
 import { getDbPool } from '../db/connection.js';
 import { ensureTeamPresenceSchema } from './team.controller.js';
+import { sanitizeAttribution, attributionValues, ATTRIBUTION_COLUMNS_SQL, sanitizePlatform } from '../utils/attribution.utils.js';
+import { saveAnalyticsIdentity } from '../services/analytics.service.js';
 import axios from 'axios';
+import { Agent as HttpsAgent } from 'https';
+
+// Google calls are forced to IPv4. On hosts where IPv6 to Google hangs, the default
+// (IPv6-first) connection waits out the timeout and the request fails with no response.
+const GOOGLE_IPV4_AGENT = new HttpsAgent({ family: 4 });
 
 /* ------------------------------------------------------------------
  * Google sign-in verification (website + Android app)
@@ -61,11 +68,13 @@ async function verifyGoogleIdToken(idToken: string): Promise<GoogleIdentity> {
   try {
     const res = await axios.get('https://oauth2.googleapis.com/tokeninfo', {
       params: { id_token: idToken },
-      timeout: 10000
+      timeout: 10000,
+      httpsAgent: GOOGLE_IPV4_AGENT
     });
     info = res.data;
   } catch (err: any) {
     if (err?.response) throw new HttpError(401, 'Google sign-in expired or is invalid. Please try again.', 'id_token rejected by Google');
+    console.warn('[google-auth] no response from Google (id_token):', err?.code || err?.name || 'unknown');
     throw new HttpError(502, 'Could not reach Google. Please try again.');
   }
 
@@ -91,11 +100,13 @@ async function verifyGoogleAccessToken(accessToken: string): Promise<GoogleIdent
   try {
     const res = await axios.get('https://oauth2.googleapis.com/tokeninfo', {
       params: { access_token: accessToken },
-      timeout: 10000
+      timeout: 10000,
+      httpsAgent: GOOGLE_IPV4_AGENT
     });
     info = res.data;
   } catch (err: any) {
     if (err?.response) throw new HttpError(401, 'Google sign-in expired or is invalid. Please try again.', 'access_token rejected by Google');
+    console.warn('[google-auth] no response from Google (access_token):', err?.code || err?.name || 'unknown');
     throw new HttpError(502, 'Could not reach Google. Please try again.');
   }
 
@@ -125,7 +136,8 @@ async function exchangeGoogleCode(code: string, redirectUri: string): Promise<Go
     });
     const res = await axios.post('https://oauth2.googleapis.com/token', form.toString(), {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      timeout: 10000
+      timeout: 10000,
+      httpsAgent: GOOGLE_IPV4_AGENT
     });
     data = res.data;
   } catch (err: any) {
@@ -134,6 +146,7 @@ async function exchangeGoogleCode(code: string, redirectUri: string): Promise<Go
       console.warn('[google-auth] code exchange failed:', gErr, err.response.data?.error_description || '');
       throw new HttpError(401, 'Google sign-in code is invalid or already used. Please try again.', `code exchange: ${gErr}`);
     }
+    console.warn('[google-auth] no response from Google (code exchange):', err?.code || err?.name || 'unknown');
     throw new HttpError(502, 'Could not reach Google. Please try again.');
   }
 
@@ -239,6 +252,10 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
 
     const cleanPhone = phoneNumber.replace(/\D/g, '').slice(-10);
     const pool = getDbPool();
+    // Ad attribution (website): saved ONLY when this request creates a new user below.
+    const attribution = sanitizeAttribution((req.body as any)?.attribution);
+    // Client platform (web/android/ios): saved ONLY on a new user row, like attribution.
+    const platform = sanitizePlatform((req.body as any)?.platform);
 
     // 1. Fetch or Insert User in PostgreSQL
     let userResult = await pool.query('SELECT * FROM users WHERE phone_number = $1', [cleanPhone]);
@@ -246,9 +263,11 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
     let isNewUser = false;
 
     if (userResult.rows.length === 0) {
+      const attrParams = attributionValues(attribution);
       const newUserRes = await pool.query(
-        `INSERT INTO users (phone_number, full_name) VALUES ($1, $2) RETURNING *`,
-        [cleanPhone, 'User ' + cleanPhone.slice(-4)]
+        `INSERT INTO users (phone_number, full_name, ${ATTRIBUTION_COLUMNS_SQL}, "platform")
+         VALUES ($1, $2, ${attrParams.map((_, i) => `$${i + 3}`).join(', ')}, $${attrParams.length + 3}) RETURNING *`,
+        [cleanPhone, 'User ' + cleanPhone.slice(-4), ...attrParams, platform]
       );
       user = newUserRes.rows[0];
       isNewUser = true;
@@ -346,6 +365,9 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
       ...memberRes.rows.filter((r: any) => !ownedIds.has(r.id))
     ];
 
+    // GA4 device identifiers: refreshed on every successful login. Never blocks login.
+    await saveAnalyticsIdentity(pool, user.id, platform, (req.body as any)?.analytics);
+
     return reply.send({
       success: true,
       message: 'Authentication successful',
@@ -418,6 +440,10 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
     const pool = getDbPool();
     const cleanEmail = identity.email.trim().toLowerCase();
     const fullName = identity.name || displayName || 'Google User';
+    // Ad attribution (website): saved ONLY when this request creates a new user below.
+    const attribution = sanitizeAttribution(body.attribution);
+    // Client platform (web/android/ios): saved ONLY on a new user row, like attribution.
+    const platform = sanitizePlatform((body as any).platform);
 
     // 1. Fetch or Insert User in PostgreSQL
     let userResult = await pool.query('SELECT * FROM users WHERE LOWER(email) = $1 ORDER BY created_at ASC LIMIT 1', [cleanEmail]);
@@ -429,9 +455,11 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
         await pool.query("UPDATE users SET phone_number = NULL WHERE phone_number = ''");
       } catch (_) {}
 
+      const attrParams = attributionValues(attribution);
       const newUserRes = await pool.query(
-        `INSERT INTO users (email, full_name, phone_number) VALUES ($1, $2, $3) RETURNING *`,
-        [cleanEmail, fullName, null]
+        `INSERT INTO users (email, full_name, phone_number, ${ATTRIBUTION_COLUMNS_SQL}, "platform")
+         VALUES ($1, $2, $3, ${attrParams.map((_, i) => `$${i + 4}`).join(', ')}, $${attrParams.length + 4}) RETURNING *`,
+        [cleanEmail, fullName, null, ...attrParams, platform]
       );
       user = newUserRes.rows[0];
       isNewUser = true;
@@ -487,6 +515,9 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
       ...ownedRes.rows,
       ...memberRes.rows.filter((r: any) => !ownedIds.has(r.id))
     ];
+
+    // GA4 device identifiers: refreshed on every successful login. Never blocks login.
+    await saveAnalyticsIdentity(pool, user.id, platform, body?.analytics);
 
     return reply.send({
       success: true,

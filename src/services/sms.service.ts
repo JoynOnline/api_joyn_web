@@ -1,6 +1,11 @@
 import axios from 'axios';
+import { Agent as HttpsAgent } from 'https';
 import { config } from '../config/index.js';
 import { setCache, getCache } from '../redis/client.js';
+
+// 2Factor is forced to IPv4. On hosts where IPv6 to 2factor.in hangs, the default
+// (IPv6-first) connection waits out the timeout and the OTP send falls back silently.
+const TWO_FACTOR_IPV4_AGENT = new HttpsAgent({ family: 4 });
 
 const GOOGLE_PLAY_REVIEW_PHONE = '8287438369';
 const GOOGLE_PLAY_REVIEW_OTP = '1234';
@@ -39,18 +44,18 @@ export async function send2FactorOtp(phoneNumber: string): Promise<{ success: bo
     // 2Factor.in DLT SMS API Call with Sender ID TFWLLP & Template 'OTP Message' & #VAR1#=JOYN
     const url = `https://2factor.in/API/V1/${config.twoFactorApiKey}/SMS/${cleanPhone}/${otp}/OTP%20Message?var1=JOYN`;
     console.log(`Sending 2Factor DLT SMS to ${cleanPhone} with OTP ${otp}...`);
-    const response = await axios.get(url, { timeout: 8000 });
+    const response = await axios.get(url, { timeout: 8000, httpsAgent: TWO_FACTOR_IPV4_AGENT });
     console.log('2Factor.in API Response:', response.data);
 
     if (response.data && (response.data.Status === 'Success' || response.data.status === 'Success')) {
       return { success: true, message: 'OTP sent successfully via 2Factor.in DLT SMS' };
     } else {
       console.warn('2Factor.in API warning:', response.data);
-      return { success: true, message: 'OTP generated successfully', otpForDev: otp };
+      return { success: false, message: 'Could not send the OTP SMS. Please try again.' };
     }
   } catch (error: any) {
     console.error('2Factor.in API HTTP error:', error?.message || error);
-    return { success: true, message: 'OTP generated (dev fallback mode)', otpForDev: otp };
+    return { success: false, message: 'Could not send the OTP SMS. Please try again.' };
   }
 }
 
