@@ -19,4 +19,5 @@ tmp/
 *.bak
 CLAUDE.md
 logs
+docs
 

@@ -19,7 +19,7 @@ import { errSerializer, reqSerializer } from './serializers.js';
  * This module reads only process.env, so config/index.ts can import it without a cycle.
  */
 
-const nodeEnv = process.env.NODE_ENV || 'development';
+const nodeEnv = process.env.NODE_ENV || 'production';
 const logLevel = process.env.LOG_LEVEL || (nodeEnv === 'production' ? 'info' : 'debug');
 
 const streams: pino.StreamEntry[] = [

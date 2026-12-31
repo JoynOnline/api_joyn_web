@@ -15,6 +15,8 @@ function excerpt(value: unknown): string {
 
 const GOOGLE_PLAY_REVIEW_PHONE = '8287438369';
 const GOOGLE_PLAY_REVIEW_OTP = '1234';
+const DEV_OTP = '1234';
+const isDevelopment = () => config.nodeEnv.toLowerCase() === 'development';
 
 export async function send2FactorOtp(phoneNumber: string): Promise<{ success: boolean; message: string; otpForDev?: string }> {
   // Clean phone number (strip +91 or non-digits)
@@ -27,6 +29,13 @@ export async function send2FactorOtp(phoneNumber: string): Promise<{ success: bo
   if (cleanPhone === GOOGLE_PLAY_REVIEW_PHONE) {
     await setCache(`otp:${cleanPhone}`, GOOGLE_PLAY_REVIEW_OTP, 300);
     return { success: true, message: 'OTP sent successfully' };
+  }
+
+  // Development mode: skip rate limiting and 2Factor SMS, store hardcoded OTP 1234
+  if (isDevelopment()) {
+    await setCache(`otp:${cleanPhone}`, DEV_OTP, 300);
+    writeDiagnostic('info', 'sms.2factor.dev_bypass', { phone: maskPhone(cleanPhone) });
+    return { success: true, message: 'OTP sent successfully (development mode)' };
   }
 
   // Rate Limiting: Max 3 OTP requests per 10 minutes per phone

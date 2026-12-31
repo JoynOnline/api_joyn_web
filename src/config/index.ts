@@ -17,7 +17,7 @@ function requireEnv(name: string): string {
 export const config = {
   port: parseInt(process.env.PORT || '3001', 10),
   host: process.env.HOST || '0.0.0.0',
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv: process.env.NODE_ENV || 'production',
   jwtSecret: process.env.JWT_SECRET || 'joyn_default_jwt_secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15d',
   refreshTokenSecret: process.env.REFRESH_TOKEN_SECRET || 'joyn_default_refresh_secret',
