@@ -20,6 +20,7 @@ import { notificationsRoutes } from './routes/notifications.routes.js';
 import { remindersRoutes } from './routes/reminders.routes.js';
 import { gstRoutes } from './routes/gst.routes.js';
 import { expensesRoutes } from './routes/expenses.routes.js';
+import { transactionsRoutes } from './routes/transactions.routes.js';
 import { adminRoutes } from './routes/admin.routes.js';
 import { formsRoutes } from './routes/forms.routes.js';
 import {
@@ -37,7 +38,9 @@ import {
 } from './controllers/system.controller.js';
 import { rateLimitMiddleware } from './middleware/rate_limit.middleware.js';
 import { startBackupCronScheduler } from './services/backup_cron.service.js';
-import { testDbConnection } from './db/connection.js';
+import { getDbPool, testDbConnection } from './db/connection.js';
+import { startAnalyticsDispatcher } from './services/analytics.dispatcher.js';
+import { loadGa4Config } from './services/analytics.service.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -118,6 +121,7 @@ async function startServer() {
     await fastify.register(gstRoutes, { prefix: '/api/v1/reports/gst' });
     await fastify.register(gstRoutes, { prefix: '/api/v1/gst' });
     await fastify.register(expensesRoutes, { prefix: '/api/v1/expenses' });
+    await fastify.register(transactionsRoutes, { prefix: '/api/v1/transactions' });
     await fastify.register(quotationsRoutes, { prefix: '/api/v1/quotations' });
     await fastify.register(quotationsRoutes, { prefix: '/api/v1/estimates' });
     await fastify.register(creditNotesRoutes, { prefix: '/api/v1/credit-notes' });
@@ -136,6 +140,8 @@ async function startServer() {
     // 6. Listen on Host & Port
     await fastify.listen({ port: config.port, host: config.host });
     startBackupCronScheduler();
+    // GA4 Measurement Protocol delivery (no-op until GA4_* env variables are set).
+    startAnalyticsDispatcher(getDbPool(), loadGa4Config(process.env));
     console.log(`\n🚀 JOYN Backend API Server running at http://${config.host}:${config.port}`);
     console.log(`📌 Phase 1 & 2 Endpoints Live:`);
     console.log(`   - Auth, Business, Items, Parties`);

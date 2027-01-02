@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, clipParam, getRequestPlatform, withAnalyticsTransaction } from '../services/analytics.service.js';
 
 export async function createBusinessHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -103,7 +104,7 @@ export async function createBusinessHandler(req: FastifyRequest, reply: FastifyR
     }
 
     // Insert new business into PostgreSQL
-    const res = await pool.query(
+    const res = await withAnalyticsTransaction(pool, (client) => client.query(
       `INSERT INTO business_profile (
         owner_id, business_name, owner_name, gst_number, business_type, 
         business_category, phone1, email, address, state, status
@@ -122,7 +123,15 @@ export async function createBusinessHandler(req: FastifyRequest, reply: FastifyR
         state || 'Delhi',
         status || 'active'
       ]
-    );
+    ),
+    (result) => [{
+      name: ANALYTICS_EVENTS.BUSINESS_SETUP_COMPLETE,
+      businessId: result.rows[0].id,
+      recordId: result.rows[0].id,
+      userId: user.userId ?? null,
+      platform: getRequestPlatform(req),
+      params: (businessType ? { business_type: clipParam(businessType) } : {}) as Record<string, string | number>,
+    }]);
 
     const b = res.rows[0];
 

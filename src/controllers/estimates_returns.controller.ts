@@ -1,5 +1,6 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, getRequestPlatform, gstFlag, moneyValue, recordAnalyticsEvent } from '../services/analytics.service.js';
 
 function toValidUuidOrNull(val: any): string | null {
   if (typeof val !== 'string' || !val) return null;
@@ -291,6 +292,11 @@ export async function convertQuotationToInvoiceHandler(req: FastifyRequest, repl
       ]
     );
     const newInvoice = invRes.rows[0];
+
+    // Analytics, same transaction: the converted quotation is a new sale invoice.
+    const convAnalytics = { businessId: activeBusinessId, recordId: newInvoice.id, userId: (req as any).user?.userId ?? null, platform: getRequestPlatform(req) };
+    await recordAnalyticsEvent(client, { ...convAnalytics, name: ANALYTICS_EVENTS.INVOICE_CREATED, params: { value: moneyValue(newInvoice.total_amount), currency: 'INR', gst: gstFlag(items) } });
+    await recordAnalyticsEvent(client, { ...convAnalytics, name: ANALYTICS_EVENTS.FIRST_INVOICE_CREATED, params: { value: moneyValue(newInvoice.total_amount), currency: 'INR' } });
 
     // 4. Atomically Deduct Stock from items
     for (const itm of items) {

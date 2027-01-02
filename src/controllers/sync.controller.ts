@@ -1,6 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
 import { getIstDateString, toDeterministicUuid, toValidUuidOrNull } from '../utils/common.utils.js';
+import { ANALYTICS_EVENTS, clipParam, getRequestPlatform, gstFlag, moneyValue, paymentDirection, paymentMode, recordAnalyticsEvent } from '../services/analytics.service.js';
 import { deleteLocationIfUnused } from './locations.controller.js';
 
 function parseSequentialNumber(val: any, fallback: number = 0): number {
@@ -67,7 +68,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
       const itemNum = item.itemNumber || item.item_number || null;
       const itemCode = item.itemCode || item.item_code || null;
 
-      await client.query(
+      const itemRes = await client.query(
         `INSERT INTO items (
           id, business_id, name, sku, barcode, barcode_mode, unit, category, hsn_sac, location,
           purchase_price, selling_price, sale_price_tax_mode, purchase_price_tax_mode,
@@ -95,7 +96,8 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           is_deleted = EXCLUDED.is_deleted,
           updated_at = EXCLUDED.updated_at,
           server_version = items.server_version + 1
-        WHERE items.updated_at <= EXCLUDED.updated_at`,
+        WHERE items.updated_at <= EXCLUDED.updated_at
+        RETURNING id, (xmax = 0) AS inserted`,
         [
           toDeterministicUuid(item.id),
           activeBusinessId,
@@ -123,6 +125,10 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           updatedAt
         ]
       );
+      if (itemRes.rows[0]?.inserted === true && !isDeleted) {
+        await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.FIRST_ITEM_ADDED, businessId: activeBusinessId, recordId: itemRes.rows[0].id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: {} });
+        await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.ITEM_ADDED, businessId: activeBusinessId, recordId: itemRes.rows[0].id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: {} });
+      }
       stats.items++;
     }
 
@@ -134,7 +140,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
       const partyNum = party.partyNumber || party.party_number || null;
       const partyCode = party.partyCode || party.party_code || null;
 
-      await client.query(
+      const partyRes = await client.query(
         `INSERT INTO parties (
           id, business_id, name, category, contact_number, email, address,
           opening_balance, balance_type, credit_limit, city, party_type, priority_level,
@@ -161,7 +167,8 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           is_deleted = EXCLUDED.is_deleted,
           updated_at = EXCLUDED.updated_at,
           server_version = parties.server_version + 1
-        WHERE parties.updated_at <= EXCLUDED.updated_at`,
+        WHERE parties.updated_at <= EXCLUDED.updated_at
+        RETURNING id, (xmax = 0) AS inserted`,
         [
           toDeterministicUuid(party.id),
           activeBusinessId,
@@ -182,6 +189,10 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           updatedAt
         ]
       );
+      if (partyRes.rows[0]?.inserted === true && !isDeleted) {
+        await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.FIRST_PARTY_ADDED, businessId: activeBusinessId, recordId: partyRes.rows[0].id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { party_type: clipParam(String(party.partyType || 'customer').toLowerCase()) } });
+        await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.PARTY_ADDED, businessId: activeBusinessId, recordId: partyRes.rows[0].id, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { party_type: clipParam(String(party.partyType || 'customer').toLowerCase()) } });
+      }
       stats.parties++;
     }
 
@@ -252,6 +263,11 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
             );
           }
         }
+        if (!isDeleted) {
+          const saleAn = { businessId: activeBusinessId, recordId: orderId, userId: user?.userId ?? null, platform: getRequestPlatform(req) };
+          await recordAnalyticsEvent(client, { ...saleAn, name: ANALYTICS_EVENTS.INVOICE_CREATED, params: { value: moneyValue(order.totalAmount), currency: 'INR', gst: gstFlag(itemsList) } });
+          await recordAnalyticsEvent(client, { ...saleAn, name: ANALYTICS_EVENTS.FIRST_INVOICE_CREATED, params: { value: moneyValue(order.totalAmount), currency: 'INR' } });
+        }
         stats.salesOrders++;
       } else if (isDeleted && existing.rows[0].is_deleted === 0) {
         // Marking deleted -> Soft delete order
@@ -298,6 +314,10 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           ]
         );
 
+        if (!isDeleted) {
+          await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.FIRST_PURCHASE_CREATED, businessId: activeBusinessId, recordId: poId, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { value: moneyValue(po.totalAmount), currency: 'INR' } });
+          await recordAnalyticsEvent(client, { name: ANALYTICS_EVENTS.PURCHASE_CREATED, businessId: activeBusinessId, recordId: poId, userId: user?.userId ?? null, platform: getRequestPlatform(req), params: { value: moneyValue(po.totalAmount), currency: 'INR' } });
+        }
         // Increment inventory stock
         for (const it of itemsList) {
           const itId = it.itemId || it.id;
@@ -329,7 +349,7 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
         recNo = parseInt(maxRecRes.rows[0].max_rec, 10) + 1;
       }
 
-      await client.query(
+      const payRes = await client.query(
         `INSERT INTO payments (
           id, business_id, receipt_no, date, party_id, party_name, party_phone,
           received_amount, payment_type, is_payment_out, is_deleted, updated_at, server_version
@@ -340,7 +360,8 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           is_deleted = EXCLUDED.is_deleted,
           updated_at = EXCLUDED.updated_at,
           server_version = payments.server_version + 1
-        WHERE payments.updated_at <= EXCLUDED.updated_at`,
+        WHERE payments.updated_at <= EXCLUDED.updated_at
+        RETURNING id, (xmax = 0) AS inserted`,
         [
           payId,
           activeBusinessId,
@@ -356,6 +377,12 @@ export async function pushSyncHandler(req: FastifyRequest, reply: FastifyReply) 
           updatedAt
         ]
       );
+      if (payRes.rows[0]?.inserted === true && !isDeleted) {
+        const payDirection = paymentDirection(!!pay.isPaymentOut);
+        const payAn = { businessId: activeBusinessId, recordId: payId, userId: user?.userId ?? null, platform: getRequestPlatform(req) };
+        await recordAnalyticsEvent(client, { ...payAn, name: ANALYTICS_EVENTS.PAYMENT_RECORDED, params: { direction: payDirection, mode: paymentMode(pay.paymentType || pay.paymentMode || 'Cash') } });
+        await recordAnalyticsEvent(client, { ...payAn, name: ANALYTICS_EVENTS.FIRST_PAYMENT_RECORDED, params: { direction: payDirection } });
+      }
       stats.payments++;
     }
 

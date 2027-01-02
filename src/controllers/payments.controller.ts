@@ -1,6 +1,8 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
-import { toDeterministicUuid } from '../utils/common.utils.js';
+import { ANALYTICS_EVENTS, getRequestPlatform, paymentDirection, paymentMode, recordAnalyticsEvent } from '../services/analytics.service.js';
+import { getIstDateString, toDeterministicUuid } from '../utils/common.utils.js';
+import { INVALID_PAYMENT_DATE_MESSAGE, parsePaymentDate } from '../utils/payment-date.utils.js';
 
 export async function getPaymentsHandler(req: FastifyRequest, reply: FastifyReply) {
   try {
@@ -86,6 +88,15 @@ export async function createPaymentHandler(req: FastifyRequest, reply: FastifyRe
       return reply.status(400).send({ success: false, message: 'Active business ID required to record payment.' });
     }
 
+    // Strict date check before any write. Missing date = today (IST), as before.
+    // Invalid input is a client error (400), never a database error (500).
+    const hasDate = date !== undefined && date !== null && date !== '';
+    const paymentDate = hasDate ? parsePaymentDate(date) : getIstDateString();
+    if (!paymentDate) {
+      client.release();
+      return reply.status(400).send({ success: false, message: INVALID_PAYMENT_DATE_MESSAGE });
+    }
+
     // Start ACID Transaction
     await client.query('BEGIN');
 
@@ -97,7 +108,6 @@ export async function createPaymentHandler(req: FastifyRequest, reply: FastifyRe
     const nextReceiptNo = parseInt(maxRecRes.rows[0].max_rec, 10) + 1;
 
     const parsedAmount = parseFloat(receivedAmount || 0);
-    const paymentDate = date ? new Date(date) : new Date();
     const isOutFlag = isPaymentOut === true || isPaymentOut === 1 ? 1 : 0;
 
 function toValidUuidOrNull(val: any): string | null {
@@ -132,6 +142,12 @@ function toValidUuidOrNull(val: any): string | null {
     );
 
     const createdPayment = insertRes.rows[0];
+
+    // Analytics, same transaction: every new payment, and the first one per business.
+    const payAnalytics = { businessId: activeBusinessId, recordId: createdPayment.id, userId: user?.userId ?? null, platform: getRequestPlatform(req) };
+    const payDirection = paymentDirection(createdPayment.is_payment_out);
+    await recordAnalyticsEvent(client, { ...payAnalytics, name: ANALYTICS_EVENTS.PAYMENT_RECORDED, params: { direction: payDirection, mode: paymentMode(createdPayment.payment_type) } });
+    await recordAnalyticsEvent(client, { ...payAnalytics, name: ANALYTICS_EVENTS.FIRST_PAYMENT_RECORDED, params: { direction: payDirection } });
 
     // 3. Ledger integrity: party opening_balance represents initial balance and is preserved without mutation.
 

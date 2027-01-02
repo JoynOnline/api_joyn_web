@@ -1,6 +1,7 @@
 import { toDeterministicUuid } from '../utils/common.utils.js';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { getDbPool } from '../db/connection.js';
+import { ANALYTICS_EVENTS, getRequestPlatform, withAnalyticsTransaction } from '../services/analytics.service.js';
 import { bizIdOf, buildUpdate, tableCols, touchSets, FieldSpec } from '../utils/edit.utils.js';
 
 export async function getItemsHandler(req: FastifyRequest, reply: FastifyReply) {
@@ -220,7 +221,7 @@ export async function createItemHandler(req: FastifyRequest, reply: FastifyReply
     const assignedNum = parseInt(body.itemNumber || body.item_number || numRes.rows[0].next_num, 10);
     const assignedCode = body.itemCode || body.item_code || `ITM-${assignedNum}`;
 
-    const res = await pool.query(
+    const res = await withAnalyticsTransaction(pool, (client) => client.query(
       `INSERT INTO items (
         id, business_id, name, sku, barcode, unit, category, hsn_sac, location,
         purchase_price, selling_price, sale_price_tax_mode, purchase_price_tax_mode,
@@ -251,7 +252,25 @@ export async function createItemHandler(req: FastifyRequest, reply: FastifyReply
         assignedNum,
         assignedCode
       ]
-    );
+    ),
+    (result) => [
+      {
+        name: ANALYTICS_EVENTS.FIRST_ITEM_ADDED,
+        businessId: activeBiz,
+        recordId: result.rows[0].id,
+        userId: (req as any).user?.userId ?? null,
+        platform: getRequestPlatform(req),
+        params: {},
+      },
+      {
+        name: ANALYTICS_EVENTS.ITEM_ADDED,
+        businessId: activeBiz,
+        recordId: result.rows[0].id,
+        userId: (req as any).user?.userId ?? null,
+        platform: getRequestPlatform(req),
+        params: {},
+      },
+    ]);
 
     const i = res.rows[0];
 
