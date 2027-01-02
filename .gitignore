@@ -15,5 +15,8 @@ env
 dist.bak*/
 tmp/
 ._*
+logs
+CLAUDE.md
+docs
 
 *.bak

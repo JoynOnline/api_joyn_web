@@ -2,12 +2,14 @@
  * Website forms -> email (replaces FormSubmit)
  *   POST /api/v1/forms/contact   JSON   -> CONTACT_TO  (default info@joynonline.com)
  *   POST /api/v1/forms/careers   multipart/form-data with CV -> CAREERS_TO (default careers@joynonline.com)
+ *   POST /api/v1/forms/demo      JSON   -> demo_requests table, then CONTACT_TO
  * Email is sent with the SMTP settings in .env (see services/mail.service.ts).
  * Success is only reported after the mail server has accepted the email.
  * ------------------------------------------------------------------ */
 import { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { sendMail, smtpConfigured } from '../services/mail.service.js';
+import { getDbPool } from '../db/connection.js';
 
 const B = (globalThis as any).Buffer;
 
@@ -162,6 +164,82 @@ export async function contactFormHandler(req: FastifyRequest, reply: FastifyRepl
     () => sendMail({ to, subject: `New enquiry: ${topic} — ${name}`, html, text, replyTo: email || undefined }),
     'contact'
   );
+}
+
+/* ---------------- Demo request popup ---------------- */
+// Must equal the <option> text of the popup in joyn_web_app/index.html.
+const TURNOVERS = ['Below ₹10 lakh', '₹10 lakh – ₹50 lakh', '₹50 lakh – ₹1 crore', '₹1 crore – ₹5 crore', 'Above ₹5 crore'];
+const EMPLOYEE_RANGES = ['1 – 5', '6 – 10', '11 – 25', '26 – 50', 'More than 50'];
+const TRANSACTION_RANGES = ['Below 25', '25 – 50', '51 – 100', '101 – 500', 'More than 500'];
+
+// Success means the request is saved. A failed email is only recorded (email_sent stays false).
+export async function demoFormHandler(req: FastifyRequest, reply: FastifyReply) {
+  const b = (req.body || {}) as any;
+  if (str(b.website, 200) || str(b._honey, 200)) return reply.send({ success: true, referenceId: '' }); // honeypot
+
+  const wait = tooMany('demo:' + clientIp(req), 5, 10 * 60 * 1000);
+  if (wait) return reply.status(429).header('Retry-After', String(wait)).send({ success: false, message: 'Too many requests in a short time. Please wait a few minutes and try again.' });
+
+  const mobile = phoneDigits(str(b.mobile, 30));
+  const city = str(b.city, 200);
+  const turnover = str(b.annual_turnover, 100);
+  const employees = str(b.employees, 100);
+  const transactions = str(b.daily_transactions, 100);
+
+  if (!/^[6-9]\d{9}$/.test(mobile)) return reply.status(400).send({ success: false, message: 'Please enter a valid 10-digit mobile number.' });
+  if (city.length < 2 || city.length > 80) return reply.status(400).send({ success: false, message: 'Please enter your city.' });
+  if (!TURNOVERS.includes(turnover)) return reply.status(400).send({ success: false, message: 'Please select your annual turnover.' });
+  if (!EMPLOYEE_RANGES.includes(employees)) return reply.status(400).send({ success: false, message: 'Please select your team size.' });
+  if (!TRANSACTION_RANGES.includes(transactions)) return reply.status(400).send({ success: false, message: 'Please select your daily transactions.' });
+
+  const ref = reference('DEM');
+  const page = str(b.page, 300);
+  const ip = clientIp(req).slice(0, 64);
+  try {
+    await getDbPool().query(
+      `INSERT INTO demo_requests
+         (reference_id, mobile, city, annual_turnover, employees, daily_transactions, page, ip_address, email_sent)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false)`,
+      [ref, mobile, city, turnover, employees, transactions, page, ip]
+    );
+  } catch (err: any) {
+    console.error('[forms] demo save failed', ref, err?.message || err);
+    return reply.status(500).send({ success: false, message: 'We couldn’t save your request right now. Please try again in a few minutes.' });
+  }
+
+  if (!smtpConfigured()) {
+    console.error('[forms] demo: SMTP is not configured in .env', ref);
+    return reply.send({ success: true, referenceId: ref });
+  }
+
+  const { html, text } = table(
+    [
+      ['Mobile', '+91 ' + mobile],
+      ['City', city],
+      ['Annual turnover', turnover],
+      ['Employees', employees],
+      ['Daily transactions', transactions],
+      ['Page', page],
+      ['IP address', ip]
+    ],
+    'New demo request',
+    ref
+  );
+  const to = (env().CONTACT_TO || 'info@joynonline.com').trim();
+  try {
+    await sendMail({ to, subject: `New demo request — ${city}`, html, text });
+  } catch (err: any) {
+    console.error('[forms] demo email failed', ref, err?.message || err);
+    return reply.send({ success: true, referenceId: ref });
+  }
+  console.log('[forms] demo sent', ref);
+
+  try {
+    await getDbPool().query('UPDATE demo_requests SET email_sent = true WHERE reference_id = $1', [ref]);
+  } catch (err: any) {
+    console.error('[forms] demo email_sent update failed', ref, err?.message || err);
+  }
+  return reply.send({ success: true, referenceId: ref });
 }
 
 /* ---------------- Careers form (multipart) ---------------- */
