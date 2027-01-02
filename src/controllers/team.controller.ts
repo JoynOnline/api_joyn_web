@@ -126,8 +126,58 @@ export async function createTeamMemberHandler(req: FastifyRequest, reply: Fastif
       return reply.status(400).send({ success: false, message: 'Phone number is required.' });
     }
 
-    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+// Clean and validate phone number
+    
+function cleanPhoneNumber(phone: string | null | undefined) : string {
+  return String(phone || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+}
 
+const cleanPhone = cleanPhoneNumber(phone);
+
+if (cleanPhone.length !== 10) {
+  return reply.status(400).send({
+    success: false,
+    message: 'Enter a valid 10-digit mobile number.'
+  });
+}
+
+const cleanEmail = String(email || '').trim().toLowerCase();
+
+
+const members = await pool.query(
+  `SELECT phone, email
+   FROM team_members
+   WHERE business_id = $1`,
+  [activeBusinessId]
+);
+
+// Check for duplicates in the existing team members
+
+const duplicate = members.rows.find((member: {
+  phone: string | null;
+  email: string | null;
+}) =>
+  (cleanPhone && cleanPhoneNumber(member.phone) === cleanPhone) ||
+  (cleanEmail && String(member.email || '').trim().toLowerCase() === cleanEmail)
+);
+
+// If a duplicate is found, determine if it's a phone or email conflict and return an appropriate message
+
+if (duplicate) {
+  const isPhoneDuplicate =
+    cleanPhone && cleanPhoneNumber(duplicate.phone) === cleanPhone;
+
+  const message = isPhoneDuplicate
+    ? 'This mobile number is already used by a team member.'
+    : 'This email is already used by a team member.';
+
+  return reply.status(409).send({ success: false, message });
+}
+
+
+    
     // 1. Resolve Role ID safely to a valid PostgreSQL UUID
     let resolvedRoleId: string | null = null;
     let finalRoleName = roleName || 'Staff';
@@ -186,44 +236,59 @@ export async function createTeamMemberHandler(req: FastifyRequest, reply: Fastif
       linkedUserId = userRes.rows[0].id;
     }
 
-    // 3. Check if member already exists in this business
-    const existing = await pool.query(
-      `SELECT id FROM team_members WHERE business_id = $1 AND (phone = $2 OR RIGHT(phone, 10) = $2)`,
-      [activeBusinessId, cleanPhone]
-    );
+    // // 3. Check if member already exists in this business
+    // const existing = await pool.query(
+    //   `SELECT id FROM team_members WHERE business_id = $1 AND (phone = $2 OR RIGHT(phone, 10) = $2)`,
+    //   [activeBusinessId, cleanPhone]
+    // );
 
-    let m;
-    if (existing.rows.length > 0) {
-      // Update existing record; if previously rejected, re-send as pending
-      const updateRes = await pool.query(
-        `UPDATE team_members
-         SET name = $1,
-             role_id = $2,
-             user_id = COALESCE($3, user_id),
-             is_active = 1,
-             invite_status = CASE WHEN invite_status = 'rejected' THEN 'pending' ELSE COALESCE(invite_status, 'pending') END,
-             email = $4,
-             photo_url = COALESCE($5, photo_url)
-         WHERE id = $6
-         RETURNING *`,
-        [name.trim(), resolvedRoleId, linkedUserId, email.trim(), photoPath, existing.rows[0].id]
-      );
-      m = updateRes.rows[0];
-    } else {
-      // Insert new member with pending invite status
-      const memberUuid = body.id && isValidUUID(body.id) ? body.id : undefined;
-      const insertQuery = memberUuid
-        ? `INSERT INTO team_members (id, business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 'pending', 0) RETURNING *`
-        : `INSERT INTO team_members (business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 'pending', 0) RETURNING *`;
-      const insertParams = memberUuid
-        ? [memberUuid, activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath]
-        : [activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath];
+    // let m;
+    // if (existing.rows.length > 0) {
+    //   // Update existing record; if previously rejected, re-send as pending
+    //   const updateRes = await pool.query(
+    //     `UPDATE team_members
+    //      SET name = $1,
+    //          role_id = $2,
+    //          user_id = COALESCE($3, user_id),
+    //          is_active = 1,
+    //          invite_status = CASE WHEN invite_status = 'rejected' THEN 'pending' ELSE COALESCE(invite_status, 'pending') END,
+    //          email = $4,
+    //          photo_url = COALESCE($5, photo_url)
+    //      WHERE id = $6
+    //      RETURNING *`,
+    //     [name.trim(), resolvedRoleId, linkedUserId, email.trim(), photoPath, existing.rows[0].id]
+    //   );
+    //   m = updateRes.rows[0];
+    // } else {
+    //   // Insert new member with pending invite status
+    //   const memberUuid = body.id && isValidUUID(body.id) ? body.id : undefined;
+    //   const insertQuery = memberUuid
+    //     ? `INSERT INTO team_members (id, business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
+    //        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 'pending', 0) RETURNING *`
+    //     : `INSERT INTO team_members (business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
+    //        VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 'pending', 0) RETURNING *`;
+    //   const insertParams = memberUuid
+    //     ? [memberUuid, activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath]
+    //     : [activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath];
 
-      const insertRes = await pool.query(insertQuery, insertParams);
-      m = insertRes.rows[0];
-    }
+    //   const insertRes = await pool.query(insertQuery, insertParams);
+    //   m = insertRes.rows[0];
+    
+    // }
+
+    // Insert new member with pending invite status
+    const memberUuid = body.id && isValidUUID(body.id) ? body.id : undefined;
+    const insertQuery = memberUuid
+      ? `INSERT INTO team_members (id, business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 'pending', 0) RETURNING *`
+      : `INSERT INTO team_members (business_id, user_id, name, phone, email, role_id, photo_url, is_active, invite_status, is_online)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 'pending', 0) RETURNING *`;
+    const insertParams = memberUuid
+      ? [memberUuid, activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath]
+      : [activeBusinessId, linkedUserId, name.trim(), cleanPhone, email.trim(), resolvedRoleId, photoPath];
+
+    const insertRes = await pool.query(insertQuery, insertParams);
+    const m = insertRes.rows[0];
 
     // Log admin activity (tagged as team_management so it does not pollute business performance metrics)
     await pool.query(
