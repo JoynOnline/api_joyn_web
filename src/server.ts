@@ -1,6 +1,8 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
+import fastifyStatic from '@fastify/static';
+import { mkdirSync } from 'fs';
 import { config } from './config/index.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { businessRoutes } from './routes/business.routes.js';
@@ -76,6 +78,16 @@ async function startServer() {
       maxAge: 86400
     });
     await fastify.register(jwt, { secret: config.jwtSecret });
+
+    mkdirSync(config.uploadDir, { recursive: true });
+    await fastify.register(fastifyStatic, {
+      root: config.uploadDir,
+      prefix: '/uploads/',
+      decorateReply: false,
+      index: false,
+      maxAge: '30d',
+      immutable: true
+    });
 
     // 2. Production Security Hardening & Rate Limiting (Phase 12)
     fastify.addHook('onRequest', rateLimitMiddleware);

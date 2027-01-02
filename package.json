@@ -14,13 +14,16 @@
   "dependencies": {
     "@fastify/cors": "^11.3.0",
     "@fastify/jwt": "^10.2.2",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/static": "^11.0.0",
     "axios": "^1.7.9",
     "dotenv": "^16.4.7",
     "fastify": "^5.12.5",
     "ioredis": "^5.4.2",
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

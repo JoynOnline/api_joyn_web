@@ -1,14 +1,24 @@
 import { FastifyInstance } from 'fastify';
+import multipart from '@fastify/multipart';
 import {
   getItemsHandler,
   getItemByIdHandler,
   createItemHandler,
   updateItemHandler,
+  uploadItemPhotoHandler,
   deleteItemHandler
 } from '../controllers/items.controller.js';
 import { verifyBusinessAccess } from '../middleware/rbac.middleware.js';
 
 export async function itemsRoutes(fastify: FastifyInstance) {
+  await fastify.register(multipart, {
+    limits: {
+      fileSize: 5 * 1024 * 1024,
+      files: 1,
+      fields: 0
+    }
+  });
+
   fastify.addHook('onRequest', async (req, reply) => {
     try {
       await req.jwtVerify();
@@ -52,6 +62,13 @@ export async function itemsRoutes(fastify: FastifyInstance) {
       if (!access) return reply;
     }
   }, updateItemHandler);
+
+  fastify.post('/:id/photo', {
+    preHandler: async (req, reply) => {
+      const access = await verifyBusinessAccess(req, reply, 'access_inventory');
+      if (!access) return reply;
+    }
+  }, uploadItemPhotoHandler);
 
   fastify.delete('/:id', {
     preHandler: async (req, reply) => {

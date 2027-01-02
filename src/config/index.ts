@@ -31,6 +31,9 @@ export const config = {
     password: process.env.REDIS_PASSWORD || undefined,
     db: parseInt(process.env.REDIS_DB || '0', 10),
   },
+  uploadDir: process.env.UPLOAD_DIR
+    ? resolve(process.cwd(), process.env.UPLOAD_DIR)
+    : resolve(configDir, '../../uploads'),
   db: {
     host: requireEnv('DB_HOST'),
     port: parseInt(process.env.DB_PORT || '5432', 10),

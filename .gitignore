@@ -14,6 +14,7 @@ env
 .git_backup/
 dist.bak*/
 tmp/
+uploads/
 ._*
 
 *.bak
