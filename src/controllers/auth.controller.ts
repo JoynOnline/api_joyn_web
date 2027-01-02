@@ -5,6 +5,7 @@ import { getDbPool } from '../db/connection.js';
 import { ensureTeamPresenceSchema } from './team.controller.js';
 import { sanitizeAttribution, attributionValues, ATTRIBUTION_COLUMNS_SQL, sanitizePlatform } from '../utils/attribution.utils.js';
 import { saveAnalyticsIdentity } from '../services/analytics.service.js';
+import { recordLoginSuccess, recordOtpFailure } from '../services/login_events.service.js';
 import axios from 'axios';
 import { Agent as HttpsAgent } from 'https';
 
@@ -247,6 +248,10 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
 
     const isValid = await verify2FactorOtp(phoneNumber, otp);
     if (!isValid) {
+      await recordOtpFailure(getDbPool(), req, {
+        phone: phoneNumber.replace(/\D/g, '').slice(-10),
+        platform: sanitizePlatform((req.body as any)?.platform)
+      });
       return reply.status(401).send({ success: false, message: 'Invalid or expired OTP.' });
     }
 
@@ -367,6 +372,7 @@ export async function verifyOtpHandler(req: FastifyRequest, reply: FastifyReply)
 
     // GA4 device identifiers: refreshed on every successful login. Never blocks login.
     await saveAnalyticsIdentity(pool, user.id, platform, (req.body as any)?.analytics);
+    await recordLoginSuccess(pool, req, { userId: user.id, method: 'Phone', platform });
 
     return reply.send({
       success: true,
@@ -518,6 +524,7 @@ export async function googleAuthHandler(req: FastifyRequest, reply: FastifyReply
 
     // GA4 device identifiers: refreshed on every successful login. Never blocks login.
     await saveAnalyticsIdentity(pool, user.id, platform, body?.analytics);
+    await recordLoginSuccess(pool, req, { userId: user.id, method: 'Google', platform });
 
     return reply.send({
       success: true,
