@@ -9,15 +9,24 @@ import { adminConfig } from '../config/admin.config.js';
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function fail(reply: FastifyReply, error: any, fallback: string) {
+export function fail(reply: FastifyReply, error: any, fallback: string, migration = 'migrate_admin_phase13.cjs') {
   console.error('[admin]', fallback, error);
-  // 42703 = undefined column, 42P01 = undefined table -> the phase 13 migration has not been run
+  // 42703 = undefined column, 42P01 = undefined table -> that page's migration has not been run
   if (error?.code === '42703' || error?.code === '42P01') {
-    return reply.status(500).send({ success: false, message: 'Database is not ready for the admin panel. Run: node migrate_admin_phase13.cjs' });
+    return reply.status(500).send({ success: false, message: `Database is not ready for the admin panel. Run: node ${migration}` });
   }
   return reply.status(500).send({ success: false, message: fallback });
+}
+
+/** LIKE pattern for a search box. Phone-like text ("+91 98125-82105") is compared on digits only. */
+export function likeSearch(term: string, allowPhone = true) {
+  const digits = term.replace(/\D/g, '');
+  const phoneLike = allowPhone && /^[\d\s+()-]+$/.test(term) && digits.length >= 3;
+  let needle = phoneLike ? digits : term;
+  if (phoneLike && needle.length > 10 && needle.startsWith('91')) needle = needle.slice(2);
+  return { phoneLike, pattern: '%' + needle.replace(/[\\%_]/g, (m) => '\\' + m) + '%' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,12 +126,12 @@ export async function adminMeHandler(req: FastifyRequest, reply: FastifyReply) {
 /* Businesses (tenants)                                                */
 /* ------------------------------------------------------------------ */
 
-type Stat = { sales: number; purchases: number; items: number; parties: number; team: number; lastActive: Date | null };
+type Stat = { sales: number; purchases: number; items: number; parties: number; team: number; payments: number; lastActive: Date | null };
 
 /** Counts for a page of businesses. Counts only: never invoice, item or party contents. */
-async function statsFor(ids: string[]): Promise<Map<string, Stat>> {
+export async function statsFor(ids: string[]): Promise<Map<string, Stat>> {
   const out = new Map<string, Stat>();
-  for (const id of ids) out.set(id, { sales: 0, purchases: 0, items: 0, parties: 0, team: 0, lastActive: null });
+  for (const id of ids) out.set(id, { sales: 0, purchases: 0, items: 0, parties: 0, team: 0, payments: 0, lastActive: null });
   if (!ids.length) return out;
   const pool = getDbPool();
 
@@ -152,7 +161,7 @@ async function statsFor(ids: string[]): Promise<Map<string, Stat>> {
   fill(purchases.rows, 'purchases');
   fill(items.rows, 'items');
   fill(parties.rows, 'parties');
-  payments.rows.forEach((r: any) => { const s = out.get(r.business_id); if (s) bump(s, r.last); });
+  payments.rows.forEach((r: any) => { const s = out.get(r.business_id); if (s) { s.payments = r.n; bump(s, r.last); } });
   team.rows.forEach((r: any) => { const s = out.get(r.business_id); if (s) s.team = r.n; });
   return out;
 }
@@ -201,11 +210,8 @@ export async function listTenantsHandler(req: FastifyRequest, reply: FastifyRepl
 
     const term = String(q).trim().slice(0, 100);
     if (term) {
-      // Phone-like searches ("+91 98125-82105") are compared on digits only
-      const phoneLike = /^[\d\s+()-]+$/.test(term) && term.replace(/\D/g, '').length >= 3;
-      let needle = phoneLike ? term.replace(/\D/g, '') : term;
-      if (phoneLike && needle.length > 10 && needle.startsWith('91')) needle = needle.slice(2);
-      params.push('%' + needle.replace(/[\\%_]/g, (m) => '\\' + m) + '%');
+      const { phoneLike, pattern } = likeSearch(term);
+      params.push(pattern);
       const p = '$' + params.length;
       where.push(
         phoneLike

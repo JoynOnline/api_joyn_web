@@ -22,6 +22,14 @@ async function run() {
     await client.query('BEGIN');
     await client.query('LOCK TABLE locations IN SHARE ROW EXCLUSIVE MODE');
 
+    // The index means this already ran. Repeating the backfill would bring back locations users deleted.
+    const existing = await client.query("SELECT to_regclass('uq_locations_business_name') AS index_name");
+    if (existing.rows[0].index_name) {
+      await client.query('COMMIT');
+      console.log('Already applied; nothing to do.');
+      return;
+    }
+
     // The index cannot be created while duplicates exist: keep the oldest of each.
     const removed = await client.query(`
       DELETE FROM locations WHERE id IN (

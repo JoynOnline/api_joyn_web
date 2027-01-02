@@ -8,6 +8,10 @@ on:
 
   workflow_dispatch:
 
+concurrency:
+  group: backend-uat-deployment
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy to MilesWeb UAT
@@ -85,6 +89,10 @@ jobs:
 
               echo "Installing production dependencies..."
               npm ci --omit=dev
+
+              # A failed migration stops here (set -e), before the restart.
+              echo "Running database migrations..."
+              npm run db:migrate:phases < /dev/null
 
               mkdir -p tmp
               touch tmp/restart.txt

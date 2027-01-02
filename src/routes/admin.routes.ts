@@ -4,6 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { adminConfig } from '../config/admin.config.js';
 import { requireSuperAdmin } from '../middleware/admin_auth.middleware.js';
 import { adminLoginHandler, adminMeHandler, listTenantsHandler, getTenantHandler } from '../controllers/admin.controller.js';
+import {
+  listUsersHandler, getUserHandler, listUserBusinessesHandler, listUserActivityHandler, listUserLoginsHandler,
+} from '../controllers/admin_users.controller.js';
 
 export async function adminRoutes(fastify: FastifyInstance) {
   // Independent namespace AND signing key. Customer tokens cannot access admin routes.
@@ -22,5 +25,10 @@ export async function adminRoutes(fastify: FastifyInstance) {
     secured.get('/me', adminMeHandler);
     secured.get('/tenants', listTenantsHandler);
     secured.get('/tenants/:id', getTenantHandler);
+    secured.get('/users', listUsersHandler);
+    secured.get('/users/:id', getUserHandler);
+    secured.get('/users/:id/businesses', listUserBusinessesHandler);
+    secured.get('/users/:id/activity', listUserActivityHandler);
+    secured.get('/users/:id/logins', listUserLoginsHandler);
   });
 }
